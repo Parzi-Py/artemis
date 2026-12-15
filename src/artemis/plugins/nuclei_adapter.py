@@ -59,49 +59,87 @@ class NucleiAdapterPlugin(PluginBase):
         for u in http_targets:
             cmd.extend(["-u", u])
 
+        stdout_text = ""
+        stderr_text = ""
+        timed_out = False
         try:
             proc = await asyncio.to_thread(
                 subprocess.run, cmd, capture_output=True, text=True, timeout=300, shell=False, check=False
             )
-            counter = 1
-            for line in proc.stdout.splitlines():
-                if not line.strip():
-                    continue
-                try:
-                    item = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                info = item.get("info", {})
-                sev_str = str(info.get("severity", "info")).lower()
-                sev = Severity(sev_str) if sev_str in {s.value for s in Severity} else Severity.INFO
-                matched = str(item.get("matched-at", item.get("host", "")))
-                asset_name = urlparse(matched).hostname or matched
-                classification = info.get("classification", {})
-                cves = classification.get("cve-id") or []
-                cwes = classification.get("cwe-id") or []
-                refs = [r for r in (info.get("reference") or []) if str(r).startswith("https://")]
-
-                result.findings.append(
-                    Finding(
-                        id=f"NUC-{counter:03d}",
-                        title=str(info.get("name", item.get("template-id", "Nuclei Finding"))),
-                        severity=sev,
-                        status=FindingStatus.CONFIRMED,
-                        confidence=Confidence.HIGH,
-                        source_plugin=self.name,
-                        evidence_type="Nuclei Template Match",
-                        asset=asset_name,
-                        location=matched,
-                        cve=cves if isinstance(cves, list) else [cves],
-                        cwe=cwes if isinstance(cwes, list) else [cwes],
-                        description=str(info.get("description", "Matched Nuclei template.")),
-                        evidence=redact_text(str(item.get("matcher-name") or item.get("extracted-results") or matched)),
-                        remediation=str(info.get("remediation", "Review template advisory and apply vendor fix.")),
-                        references=refs,
+            stdout_text = proc.stdout or ""
+            stderr_text = proc.stderr or ""
+            if proc.returncode != 0 and not stdout_text.strip():
+                for u in http_targets:
+                    result.not_tested.append(
+                        NotTested(
+                            check=self.name,
+                            asset=u,
+                            reason=f"Nuclei exited {proc.returncode}: {stderr_text.strip()[:200] or 'run nuclei -ut to update templates'}",
+                        )
+                    )
+                return result
+        except subprocess.TimeoutExpired as exc:
+            timed_out = True
+            stdout_text = (
+                exc.stdout.decode("utf-8", errors="ignore")
+                if isinstance(exc.stdout, bytes)
+                else (exc.stdout or "")
+            )
+            for u in http_targets:
+                result.not_tested.append(
+                    NotTested(
+                        check=self.name,
+                        asset=u,
+                        reason="Nuclei reached 300s timeout; partial findings (if any) were preserved.",
                     )
                 )
-                counter += 1
+        except Exception as exc:
+            for u in http_targets:
+                result.not_tested.append(
+                    NotTested(check=self.name, asset=u, reason=f"Nuclei execution error: {exc}")
+                )
+            return result
 
+        counter = 1
+        for line in stdout_text.splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            info = item.get("info", {})
+            sev_str = str(info.get("severity", "info")).lower()
+            sev = Severity(sev_str) if sev_str in {s.value for s in Severity} else Severity.INFO
+            matched = str(item.get("matched-at", item.get("host", "")))
+            asset_name = urlparse(matched).hostname or matched
+            classification = info.get("classification", {})
+            cves = classification.get("cve-id") or []
+            cwes = classification.get("cwe-id") or []
+            refs = [r for r in (info.get("reference") or []) if str(r).startswith("https://")]
+
+            result.findings.append(
+                Finding(
+                    id=f"NUC-{counter:03d}",
+                    title=str(info.get("name", item.get("template-id", "Nuclei Finding"))),
+                    severity=sev,
+                    status=FindingStatus.CONFIRMED,
+                    confidence=Confidence.HIGH,
+                    source_plugin=self.name,
+                    evidence_type="Nuclei Template Match",
+                    asset=asset_name,
+                    location=matched,
+                    cve=cves if isinstance(cves, list) else [cves],
+                    cwe=cwes if isinstance(cwes, list) else [cwes],
+                    description=str(info.get("description", "Matched Nuclei template.")),
+                    evidence=redact_text(str(item.get("matcher-name") or item.get("extracted-results") or matched)),
+                    remediation=str(info.get("remediation", "Review template advisory and apply vendor fix.")),
+                    references=refs,
+                )
+            )
+            counter += 1
+
+        if not timed_out or counter > 1:
             result.soc_entries.append(
                 SOCObservabilityEntry(
                     phase="Analysis (Nuclei)",
@@ -111,9 +149,4 @@ class NucleiAdapterPlugin(PluginBase):
                     recommended_sensor="WAF / NIDS / Web Access Logs",
                 )
             )
-        except Exception as exc:
-            for u in http_targets:
-                result.not_tested.append(
-                    NotTested(check=self.name, asset=u, reason=f"Nuclei execution error: {exc}")
-                )
         return result

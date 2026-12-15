@@ -7,7 +7,7 @@ from pathlib import Path
 from artemis.network_gate import NetworkGate, ScopeGuard, load_profile
 from artemis.plugin_manager import PluginManager, _check_binaries
 from artemis.plugins.base import ScanContext
-from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml
+from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml, parse_nmap_xml_full
 
 
 def test_builtin_plugins_discovered(tmp_path: Path) -> None:
@@ -102,3 +102,27 @@ def test_parse_nmap_xml() -> None:
     assert assets[0].name == "lab.local"
     assert "80/tcp http (nginx 1.18.0)" in assets[0].services
     assert "cpe:/a:igor_sysoev:nginx:1.18.0" in assets[0].cpe
+
+
+def test_parse_nmap_xml_nse_vuln_scripts() -> None:
+    sample_xml = """<?xml version="1.0"?>
+<nmaprun>
+  <host>
+    <status state="up"/>
+    <address addr="10.0.0.5" addrtype="ipv4"/>
+    <hostnames><hostname name="vuln.local"/></hostnames>
+    <os><osmatch name="Linux 5.15"/></os>
+    <ports>
+      <port protocol="tcp" portid="22">
+        <state state="open" reason="syn-ack"/>
+        <service name="ssh" product="OpenSSH" version="5.4"/>
+        <script id="vulners" output="CVE-2016-10009 7.5 https://vulners.com/cve/CVE-2016-10009"/>
+      </port>
+    </ports>
+  </host>
+</nmaprun>"""
+    assets, findings = parse_nmap_xml_full(sample_xml)
+    assert assets[0].os == "Linux 5.15"
+    assert len(findings) == 1
+    assert "CVE-2016-10009" in findings[0].cve
+    assert findings[0].source_plugin == "nmap-discovery"

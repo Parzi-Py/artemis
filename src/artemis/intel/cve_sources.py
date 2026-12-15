@@ -64,14 +64,79 @@ async def fetch_epss_for_cves(client: httpx.AsyncClient, cve_ids: list[str]) -> 
     return results
 
 
+def cpe22_to_cpe23(cpe: str) -> str:
+    """Convert Nmap CPE 2.2 (cpe:/a:vendor:product:ver) to CPE 2.3 format for NVD API 2.0."""
+    raw = cpe.strip()
+    if raw.startswith("cpe:2.3:"):
+        return raw
+    if not raw.startswith("cpe:/"):
+        return raw
+    parts = raw[5:].split(":")
+    while len(parts) < 11:
+        parts.append("*")
+    return "cpe:2.3:" + ":".join(parts[:11])
+
+
+def extract_nvd_cve_record(item: dict[str, Any], product_hint: str) -> dict[str, Any] | None:
+    """Normalize a single NVD 2.0 vulnerability object for cve_cache storage."""
+    cve = item.get("cve", {})
+    cve_id = cve.get("id")
+    if not cve_id:
+        return None
+    descs = cve.get("descriptions", [])
+    desc = next((d["value"] for d in descs if d.get("lang") == "en"), "") or (
+        descs[0].get("value", "") if descs else ""
+    )
+    metrics = cve.get("metrics", {})
+    cvss_ver = "3.1"
+    cvss_score: float | None = None
+    cvss_vec = ""
+    for key, ver_label in (("cvssMetricV31", "3.1"), ("cvssMetricV30", "3.0"), ("cvssMetricV2", "2.0")):
+        arr = metrics.get(key)
+        if arr:
+            cvss_data = arr[0].get("cvssData", {})
+            cvss_ver = ver_label
+            cvss_score = cvss_data.get("baseScore")
+            cvss_vec = cvss_data.get("vectorString", "")
+            break
+
+    refs = [
+        r["url"]
+        for r in cve.get("references", [])
+        if str(r.get("url", "")).startswith("https://")
+    ][:5]
+    return {
+        "cve_id": cve_id,
+        "cvss_version": cvss_ver,
+        "cvss_score": cvss_score,
+        "cvss_vector": cvss_vec,
+        "description": desc,
+        "product_hint": product_hint,
+        "references": refs,
+    }
+
+
 async def fetch_nvd_by_cpe(client: httpx.AsyncClient, cpe_name: str) -> list[dict[str, Any]]:
+    api_key = os.environ.get("ARTEMIS_NVD_API_KEY")
+    headers = {"apiKey": api_key} if api_key else {}
+    cpe23 = cpe22_to_cpe23(cpe_name)
+    resp = await fetch_with_backoff(
+        client,
+        NVD_API_URL,
+        headers=headers,
+        params={"cpeName": cpe23, "resultsPerPage": 15},
+    )
+    return resp.json().get("vulnerabilities", [])
+
+
+async def fetch_nvd_by_keyword(client: httpx.AsyncClient, keyword: str) -> list[dict[str, Any]]:
     api_key = os.environ.get("ARTEMIS_NVD_API_KEY")
     headers = {"apiKey": api_key} if api_key else {}
     resp = await fetch_with_backoff(
         client,
         NVD_API_URL,
         headers=headers,
-        params={"cpeName": cpe_name, "resultsPerPage": 20},
+        params={"keywordSearch": keyword, "resultsPerPage": 10},
     )
     return resp.json().get("vulnerabilities", [])
 

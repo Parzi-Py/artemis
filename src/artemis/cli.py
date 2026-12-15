@@ -15,7 +15,7 @@ from rich.table import Table
 
 from artemis import SCHEMA_VERSION, __version__
 from artemis.decision.vex import apply_openvex, write_openvex
-from artemis.intel.matcher import correlate_asset_cpes, enrich_findings_from_db
+from artemis.intel.matcher import correlate_asset_cpes, enrich_findings_from_db, lookup_cpes_in_nvd
 from artemis.intel.sync import export_db_bundle, import_db_bundle, update_intelligence_db
 from artemis.models import (
     Asset,
@@ -101,6 +101,31 @@ def _parse_headers(raw_headers: list[str]) -> dict[str, str]:
         k, v = item.split(":", 1)
         parsed[k.strip()] = v.strip()
     return parsed
+
+
+def _merge_asset(acc: dict[str, Asset], incoming: Asset) -> None:
+    """Merge discovered attributes into an existing Asset without overwriting OS/services/CPEs."""
+    key = incoming.address
+    if key not in acc:
+        for existing in acc.values():
+            if existing.name == incoming.name or existing.address == incoming.name or existing.name == incoming.address:
+                key = existing.address
+                break
+    if key not in acc:
+        acc[key] = incoming
+        return
+
+    cur = acc[key]
+    if cur.os == "Unknown" and incoming.os != "Unknown":
+        cur.os = incoming.os
+    if incoming.services:
+        cur.services = list(dict.fromkeys([*cur.services, *incoming.services]))
+    if incoming.cpe:
+        cur.cpe = sorted(set([*cur.cpe, *incoming.cpe]))
+    if incoming.technologies:
+        cur.technologies = sorted(set([*cur.technologies, *incoming.technologies]))
+    if incoming.waf_detected and not cur.waf_detected:
+        cur.waf_detected = incoming.waf_detected
 
 
 def _write_deliverables(
@@ -193,6 +218,7 @@ def scan(
     proxy: Optional[str] = typer.Option(None, "--proxy", rich_help_panel="Network & HTTP Overrides", help="Route HTTP traffic through proxy (e.g. http://127.0.0.1:8080 for Burp/ZAP)."),
     insecure: bool = typer.Option(False, "-k", "--insecure", rich_help_panel="Network & HTTP Overrides", help="Allow self-signed TLS certificates in HTTP checks."),
     no_dns_resolve: bool = typer.Option(False, "--no-dns-resolve", rich_help_panel="Network & HTTP Overrides", help="Skip DNS IP revalidation in ScopeGuard."),
+    no_nvd: bool = typer.Option(False, "--no-nvd", rich_help_panel="Network & HTTP Overrides", help="Skip live NVD 2.0 API lookup for discovered CPEs (use local cache only)."),
     min_severity: Optional[Severity] = typer.Option(None, "--min-severity", rich_help_panel="Deliverables & CI/CD", help="Filter findings below this severity (critical|high|medium|low|info)."),
     formats: Optional[str] = typer.Option(None, "-f", "--format", rich_help_panel="Deliverables & CI/CD", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
     output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", rich_help_panel="Deliverables & CI/CD", help="FOLDER path (not filename!) for deliverables [default: ./artemis-reports]. Use -n for filename."),
@@ -322,7 +348,7 @@ def scan(
                 console.print(f"[dim]Running plugin:[/dim] [cyan]{rec.plugin.name}[/cyan]")
             res = await rec.plugin.run(ctx)
             for a in res.assets:
-                assets_acc[a.address] = a
+                _merge_asset(assets_acc, a)
             findings_acc.extend(res.findings)
             not_tested_acc.extend(res.not_tested)
             soc_acc.extend(res.soc_entries)
@@ -340,6 +366,8 @@ def scan(
     finished = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     db = ArtemisDB()
+    if not no_nvd and not bool(cfg.get("no_nvd", False)):
+        asyncio.run(lookup_cpes_in_nvd(db, assets))
     findings.extend(correlate_asset_cpes(db, assets))
     findings = enrich_findings_from_db(db, findings)
     if min_severity is not None:
@@ -416,6 +444,7 @@ def import_cmd(
 
     db = ArtemisDB()
     if enrich:
+        asyncio.run(lookup_cpes_in_nvd(db, assets))
         findings.extend(correlate_asset_cpes(db, assets))
         findings = enrich_findings_from_db(db, findings)
 

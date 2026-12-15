@@ -8,13 +8,25 @@ randomize hosts, max rate, max retries). Protocol manipulation flags
 from __future__ import annotations
 
 import asyncio
+import re
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from urllib.parse import urlparse
 
-from artemis.models import Asset, NotTested, SOCObservabilityEntry
+from artemis.models import (
+    Asset,
+    Confidence,
+    Finding,
+    FindingStatus,
+    NotTested,
+    SOCObservabilityEntry,
+    Severity,
+)
 from artemis.plugins.base import PluginBase, PluginResult, ScanContext
+from artemis.storage.redaction import redact_text
+
+_CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
 
 
 def _target_for_nmap(target: str) -> str:
@@ -23,10 +35,13 @@ def _target_for_nmap(target: str) -> str:
     return target
 
 
-def parse_nmap_xml(xml_text: str) -> list[Asset]:
-    """Parse Nmap -oX XML output into normalized Asset objects."""
+def parse_nmap_xml_full(xml_text: str) -> tuple[list[Asset], list[Finding]]:
+    """Parse Nmap -oX XML output into normalized Asset and NSE Finding objects."""
     assets: list[Asset] = []
+    findings: list[Finding] = []
     root = ET.fromstring(xml_text)
+    nse_counter = 1
+
     for host in root.findall("host"):
         status = host.find("status")
         if status is not None and status.attrib.get("state") != "up":
@@ -65,6 +80,58 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
                     if cpe_el.text:
                         cpes.append(cpe_el.text.strip())
 
+            for script_el in port.findall("script"):
+                script_id = script_el.attrib.get("id", "nse-script")
+                output = script_el.attrib.get("output", "").strip()
+                if not output or "NOT VULNERABLE" in output.upper():
+                    continue
+                cves = sorted({c.upper() for c in _CVE_RE.findall(output)})
+                is_vuln = bool(cves) or "VULNERABLE" in output.upper()
+                if not is_vuln:
+                    continue
+                findings.append(
+                    Finding(
+                        id=f"NSE-{nse_counter:03d}",
+                        title=f"Nmap NSE ({script_id}): {', '.join(cves[:3]) if cves else 'Potential Vulnerability'}",
+                        severity=Severity.HIGH if cves else Severity.MEDIUM,
+                        status=FindingStatus.VERIFY,
+                        confidence=Confidence.MEDIUM,
+                        source_plugin="nmap-discovery",
+                        evidence_type=f"Nmap NSE Script ({script_id})",
+                        asset=name,
+                        location=f"{address}:{port_id}/{proto}",
+                        cve=cves,
+                        description=f"Nmap NSE script '{script_id}' reported a potential vulnerability on {port_id}/{proto}.",
+                        evidence=redact_text(output),
+                        remediation="Verify the service version/patch status and apply vendor security updates.",
+                    )
+                )
+                nse_counter += 1
+
+        for script_el in host.findall("hostscript/script"):
+            script_id = script_el.attrib.get("id", "nse-hostscript")
+            output = script_el.attrib.get("output", "").strip()
+            cves = sorted({c.upper() for c in _CVE_RE.findall(output)})
+            if output and (cves or "VULNERABLE" in output.upper()):
+                findings.append(
+                    Finding(
+                        id=f"NSE-{nse_counter:03d}",
+                        title=f"Nmap NSE ({script_id}): {', '.join(cves[:3]) if cves else 'Host Vulnerability'}",
+                        severity=Severity.HIGH if cves else Severity.MEDIUM,
+                        status=FindingStatus.VERIFY,
+                        confidence=Confidence.MEDIUM,
+                        source_plugin="nmap-discovery",
+                        evidence_type=f"Nmap NSE Host Script ({script_id})",
+                        asset=name,
+                        location=address,
+                        cve=cves,
+                        description=f"Nmap host script '{script_id}' reported a potential vulnerability.",
+                        evidence=redact_text(output),
+                        remediation="Verify host configuration and apply vendor patches.",
+                    )
+                )
+                nse_counter += 1
+
         assets.append(
             Asset(
                 id=f"asset-{address}",
@@ -75,6 +142,12 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
                 cpe=sorted(set(cpes)),
             )
         )
+    return assets, findings
+
+
+def parse_nmap_xml(xml_text: str) -> list[Asset]:
+    """Parse Nmap -oX XML output into normalized Asset objects."""
+    assets, _ = parse_nmap_xml_full(xml_text)
     return assets
 
 
@@ -85,7 +158,7 @@ def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
     if ctx.udp:
         cmd.append("-sU")
     if ctx.os_detect:
-        cmd.append("-O")
+        cmd.extend(["-O", "--osscan-guess"])
     if ctx.skip_ping:
         cmd.append("-Pn")
     if ctx.verbose:
@@ -176,7 +249,9 @@ class NmapAdapterPlugin(PluginBase):
                     )
                 return result
 
-            result.assets.extend(parse_nmap_xml(proc.stdout))
+            parsed_assets, nse_findings = parse_nmap_xml_full(proc.stdout)
+            result.assets.extend(parsed_assets)
+            result.findings.extend(nse_findings)
             result.soc_entries.append(
                 SOCObservabilityEntry(
                     phase="Discovery (Active)",

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from artemis.cli import _merge_asset
+from artemis.intel.cve_sources import cpe22_to_cpe23, extract_nvd_cve_record
 from artemis.intel.matcher import correlate_asset_cpes
 from artemis.models import (
     Asset,
@@ -111,3 +113,43 @@ def test_render_defectdojo_json() -> None:
     assert item["cve"] == "CVE-2024-1111"
     assert item["cwe"] == 284
     assert item["verified"] is True
+
+
+def test_cpe22_to_cpe23_and_nvd_record() -> None:
+    assert cpe22_to_cpe23("cpe:/a:openbsd:openssh:5.4") == "cpe:2.3:a:openbsd:openssh:5.4:*:*:*:*:*:*:*"
+    rec = extract_nvd_cve_record(
+        {
+            "cve": {
+                "id": "CVE-2023-38408",
+                "descriptions": [{"lang": "en", "value": "OpenSSH pkcs11 issue"}],
+                "metrics": {
+                    "cvssMetricV31": [
+                        {"cvssData": {"baseScore": 9.8, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}}
+                    ]
+                },
+                "references": [{"url": "https://nvd.nist.gov/vuln/detail/CVE-2023-38408"}],
+            }
+        },
+        "openssh 5.4",
+    )
+    assert rec is not None
+    assert rec["cve_id"] == "CVE-2023-38408"
+    assert rec["cvss_score"] == 9.8
+
+
+def test_merge_asset_preserves_os_and_services() -> None:
+    acc: dict[str, Asset] = {}
+    _merge_asset(
+        acc,
+        Asset(id="a1", name="lab.local", address="10.0.0.5", os="Linux 5.15", services=["80/tcp http"], cpe=["cpe:/a:apache:http_server:2.4.58"]),
+    )
+    _merge_asset(
+        acc,
+        Asset(id="a2", name="lab.local", address="lab.local", technologies=["Apache"], waf_detected="Cloudflare"),
+    )
+    assert len(acc) == 1
+    merged = acc["10.0.0.5"]
+    assert merged.os == "Linux 5.15"
+    assert merged.services == ["80/tcp http"]
+    assert merged.technologies == ["Apache"]
+    assert merged.waf_detected == "Cloudflare"
