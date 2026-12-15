@@ -1,0 +1,463 @@
+{#
+  ARTEMIS FORMAL REPORT TEMPLATE (Jinja2)
+  -----------------------------------------------------------------------------
+  Mandatory render with autoescape=True. Target banners, headers, and titles
+  are untrusted input. References are only rendered as clickable links if https://.
+#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>{{ report.scan_id }} · {{ report.title }}</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0e131b;
+  --surface:#141b26;
+  --surface-2:#1b2433;
+  --line:#2b3648;
+  --line-strong:#3e4d66;
+  --text:#e2e8f0;
+  --text-strong:#f8fafc;
+  --muted:#94a3b8;
+  --accent:#93c5fd;
+  --accent-border:#3b82f6;
+  --crit:#ef4444; --crit-bg:#2a1417; --crit-tx:#fca5a5;
+  --high:#f97316; --high-bg:#2b1a10; --high-tx:#fdba74;
+  --med:#eab308;  --med-bg:#29220e;  --med-tx:#fde047;
+  --low:#60a5fa;  --low-bg:#132033;  --low-tx:#bfdbfe;
+  --info:#94a3b8; --info-bg:#1c2430; --info-tx:#cbd5e1;
+  --ok:#22c55e;   --ok-bg:#0f2618;   --ok-tx:#86efac;
+  --kev:#ec4899;  --kev-bg:#2b1220;  --kev-tx:#f9a8d4;
+  --epss:#14b8a6; --epss-bg:#0e2624; --epss-tx:#99f6e4;
+  --code:#182232;
+  --evidence:#090d13;
+  --font-serif:Georgia,"Cambria","Liberation Serif","Times New Roman",serif;
+  --font-sans:"Segoe UI","Liberation Sans","Helvetica Neue",Arial,sans-serif;
+  --font-mono:ui-monospace,"Cascadia Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:15px/1.65 var(--font-sans);
+  font-variant-numeric:tabular-nums;
+}
+main{max-width:1120px;margin:0 auto;padding:28px 24px}
+h1,h2,h3,h4{font-family:var(--font-serif);font-weight:600;color:var(--text-strong);line-height:1.3;margin:.4em 0}
+h1{font-size:1.9rem;letter-spacing:-.01em}
+h2{
+  font-size:1.28rem;
+  padding:8px 0 8px 12px;
+  border-left:3px solid var(--accent-border);
+  border-bottom:1px solid var(--line);
+  margin:0 0 16px;
+}
+h3{font-size:1.1rem;color:var(--text-strong)}
+h4{font-family:var(--font-sans);font-size:.82rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 0 6px}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+code{
+  font:.88em var(--font-mono);
+  background:var(--code);
+  color:#dbeafe;
+  padding:1px 5px;
+  border:1px solid var(--line);
+  border-radius:2px;
+  word-break:break-all;
+}
+.banner{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-top:4px solid var(--accent-border);
+  border-radius:3px;
+  padding:24px 28px;
+}
+.banner .lead{margin:.3em 0 1.1em;color:var(--muted);font-size:.95rem}
+.tlp{
+  display:inline-block;
+  font-family:var(--font-mono);
+  font-size:.76rem;
+  font-weight:700;
+  letter-spacing:.08em;
+  padding:3px 9px;
+  border:1px solid var(--med);
+  background:var(--med-bg);
+  color:var(--med-tx);
+  border-radius:2px;
+  margin-bottom:8px;
+}
+.meta,.fields{display:grid;grid-template-columns:210px 1fr;gap:6px 18px;margin:12px 0;font-size:.93rem}
+.meta dt,.fields dt{color:var(--muted);font-weight:600}
+.meta dd,.fields dd{margin:0;color:var(--text);word-break:break-word}
+nav{
+  position:sticky;top:0;z-index:5;
+  background:var(--bg);
+  border-bottom:1px solid var(--line);
+  margin-top:20px;padding:10px 0;
+  display:flex;flex-wrap:wrap;gap:6px;
+}
+nav a{
+  background:var(--surface);
+  color:var(--text);
+  font-size:.82rem;
+  font-weight:600;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+  text-decoration:none;
+  padding:6px 12px;
+  border:1px solid var(--line);
+  border-radius:2px;
+}
+nav a:hover{
+  background:var(--surface-2);
+  border-color:var(--accent-border);
+  color:var(--text-strong);
+  text-decoration:none;
+}
+section{margin:32px 0}
+.badge{
+  display:inline-block;
+  font-family:var(--font-sans);
+  font-weight:600;
+  font-size:.74rem;
+  padding:2px 8px;
+  border-radius:2px;
+  border:1px solid var(--line);
+  margin:2px 4px 2px 0;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+  white-space:nowrap;
+}
+.s-critical{background:var(--crit-bg);color:var(--crit-tx);border-color:var(--crit)}
+.s-high{background:var(--high-bg);color:var(--high-tx);border-color:var(--high)}
+.s-medium{background:var(--med-bg);color:var(--med-tx);border-color:var(--med)}
+.s-low{background:var(--low-bg);color:var(--low-tx);border-color:var(--low)}
+.s-info{background:var(--info-bg);color:var(--info-tx);border-color:var(--info)}
+.st-confirmed{background:var(--ok-bg);color:var(--ok-tx);border-color:var(--ok)}
+.st-verify{background:var(--med-bg);color:var(--med-tx);border-color:var(--med)}
+.st-not_affected{background:var(--info-bg);color:var(--info-tx);border-color:var(--info)}
+.b-kev{background:var(--kev-bg);color:var(--kev-tx);border-color:var(--kev)}
+.b-epss{background:var(--epss-bg);color:var(--epss-tx);border-color:var(--epss)}
+.b-meta{background:var(--surface-2);color:var(--muted);border-color:var(--line-strong)}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;margin:16px 0}
+.card{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-top:3px solid var(--info);
+  border-radius:3px;
+  padding:14px 16px;
+}
+.card.c-critical{border-top-color:var(--crit)}
+.card.c-high{border-top-color:var(--high)}
+.card.c-medium{border-top-color:var(--med)}
+.card.c-low{border-top-color:var(--low)}
+.card.c-info{border-top-color:var(--info)}
+.card strong{display:block;font-family:var(--font-serif);font-size:2rem;line-height:1.1;color:var(--text-strong)}
+.card span{display:block;margin-top:4px;font-size:.76rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0}
+.alert{
+  background:var(--surface);
+  color:var(--text-strong);
+  border:1px solid var(--line);
+  border-left:3px solid var(--med);
+  padding:12px 16px;
+  border-radius:2px;
+  margin:12px 0;
+}
+.action{
+  background:var(--surface-2);
+  color:var(--text);
+  border:1px solid var(--line);
+  border-left:3px solid var(--accent-border);
+  padding:12px 16px;
+  border-radius:2px;
+  margin:14px 0 6px;
+}
+.action strong{color:var(--text-strong)}
+.ok{
+  background:var(--ok-bg);
+  color:var(--ok-tx);
+  border:1px solid var(--ok);
+  padding:10px 14px;
+  border-radius:2px;
+  font-weight:600;
+}
+.wrap{overflow-x:auto;margin:12px 0;border:1px solid var(--line);border-radius:3px}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th{
+  background:var(--surface-2);
+  color:var(--text-strong);
+  text-align:left;
+  padding:9px 12px;
+  font-size:.78rem;
+  font-weight:600;
+  text-transform:uppercase;
+  letter-spacing:.05em;
+  border-bottom:1px solid var(--line-strong);
+}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--text)}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:nth-child(even) td{background:var(--surface)}
+tr.r-critical td:first-child{box-shadow:inset 3px 0 0 var(--crit)}
+tr.r-high td:first-child{box-shadow:inset 3px 0 0 var(--high)}
+tr.r-medium td:first-child{box-shadow:inset 3px 0 0 var(--med)}
+tr.r-low td:first-child{box-shadow:inset 3px 0 0 var(--low)}
+tr.r-info td:first-child{box-shadow:inset 3px 0 0 var(--info)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.finding{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-left:4px solid var(--info);
+  border-radius:3px;
+  padding:18px 22px;
+  margin:18px 0;
+  break-inside:avoid;
+}
+.f-critical{border-left-color:var(--crit)}
+.f-high{border-left-color:var(--high)}
+.f-medium{border-left-color:var(--med)}
+.f-low{border-left-color:var(--low)}
+.finding-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:12px}
+.evidence{
+  background:var(--evidence);
+  color:#cbd5e1;
+  border:1px solid var(--line);
+  padding:12px 14px;
+  border-radius:2px;
+  overflow-x:auto;
+  font:.85rem/1.55 var(--font-mono);
+  white-space:pre-wrap;
+  word-break:break-word;
+}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;font-size:.86rem;font-weight:600;color:var(--accent)}
+footer{
+  margin-top:36px;padding:12px 16px;
+  background:var(--surface);
+  color:var(--muted);
+  border:1px solid var(--line);
+  border-radius:2px;
+  font-size:.85rem;
+  display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;
+}
+@media (max-width:720px){.two,.fields,.meta{grid-template-columns:1fr}}
+@media print{
+  nav{display:none}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body,main{background:#fff;color:#111}
+  .banner,.card,.finding,.alert,.action,footer{background:#fff;border-color:#cbd5e1;color:#111}
+  h1,h2,h3,.card strong,.action strong{color:#0f172a}
+  .meta dt,.fields dt,.card span,.banner .lead,footer{color:#475569}
+  .evidence,code{background:#f8fafc;color:#0f172a;border-color:#cbd5e1}
+  .finding,.card,tr{break-inside:avoid}
+  td{background:#fff!important;color:#111;border-color:#cbd5e1}
+  th{background:#f1f5f9!important;color:#0f172a!important;border-color:#94a3b8}
+}
+</style>
+</head>
+<body>
+<main>
+{% set labels = {'critical':'Critical','high':'High','medium':'Medium','low':'Low','info':'Info'} %}
+{% set status_labels = {'confirmed':'Confirmed','verify':'Verify','not_affected':'Not Affected'} %}
+{% set sevs = ['critical','high','medium','low','info'] %}
+
+<header class="banner">
+  <span class="tlp">TLP:{{ report.tlp }}</span>
+  <h1>{{ report.title }}</h1>
+  <p class="lead">Assessment ID: <code>{{ report.scan_id }}</code> · Profile: <strong>{{ report.profile }}</strong></p>
+  <dl class="meta">
+    {% if report.auth_id %}<dt>Authorization</dt><dd>{{ report.auth_id }}</dd>{% endif %}
+    {% if report.operator %}<dt>Operator</dt><dd>{{ report.operator }}</dd>{% endif %}
+    <dt>Started (UTC)</dt><dd>{{ report.started_utc }}</dd>
+    <dt>Finished (UTC)</dt><dd>{{ report.finished_utc }}</dd>
+    <dt>Intelligence Sources</dt><dd>{% for k, v in report.dataset_versions.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% else %}—{% endfor %}</dd>
+    <dt>Schema &amp; Tool</dt><dd>v{{ report.schema_version }} · {{ report.tool_version }}</dd>
+  </dl>
+</header>
+
+<nav aria-label="Report sections">
+  <a href="#summary">1. Summary</a>
+  <a href="#scope">2. Scope</a>
+  <a href="#assets">3. Assets</a>
+  <a href="#findings">4. Findings</a>
+  <a href="#not-tested">5. Not Tested</a>
+  <a href="#traceability">6. Traceability</a>
+  {% if soc_observability %}<a href="#observability">7. SOC Observability</a>{% endif %}
+</nav>
+
+<section id="summary">
+  <h2>1. Executive Summary</h2>
+  <p class="alert">{{ report.headline }}</p>
+  <div class="cards">
+    {% for s in sevs %}
+    <div class="card c-{{ s }}">
+      <strong>{{ findings | selectattr('severity', 'equalto', s) | list | length }}</strong>
+      <span>{{ labels[s] }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="legend">
+    <span class="badge b-kev">KEV: confirmed active exploitation</span>
+    <span class="badge b-epss">EPSS ≥ 10 %: high exploitation probability</span>
+    <span class="badge st-verify">Verify: requires manual validation</span>
+  </p>
+</section>
+
+<section id="scope">
+  <h2>2. Assessment Scope</h2>
+  <p><strong>Authorized window:</strong> {{ scope.window }}</p>
+  <div class="two">
+    <div>
+      <h3>Included Targets</h3>
+      <ul>{% for t in scope.authorized %}<li><code>{{ t }}</code></li>{% endfor %}</ul>
+    </div>
+    <div>
+      <h3>Exclusions</h3>
+      <ul>{% for t in scope.excluded %}<li><code>{{ t }}</code></li>{% else %}<li>None</li>{% endfor %}</ul>
+    </div>
+  </div>
+</section>
+
+<section id="assets">
+  <h2>3. Evaluated Asset Inventory</h2>
+  <div class="wrap"><table>
+    <thead><tr><th>Asset</th><th>Address</th><th>Operating System</th><th>Detected Services</th></tr></thead>
+    <tbody>
+    {% for a in assets %}
+      <tr>
+        <td><strong>{{ a.name }}</strong></td>
+        <td><code>{{ a.address }}</code></td>
+        <td>{{ a.os }}</td>
+        <td>{{ a.services | join(', ') }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4">No assets recorded.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+
+<section id="findings">
+  <h2>4. Findings</h2>
+  <div class="wrap"><table>
+    <thead><tr><th>ID</th><th>Severity</th><th>Finding</th><th>Asset</th><th>CVSS</th><th>EPSS</th><th>KEV</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for f in findings | sort(attribute='priority') %}
+      <tr class="r-{{ f.severity }}">
+        <td><a href="#{{ f.id }}"><strong>{{ f.id }}</strong></a></td>
+        <td><span class="badge s-{{ f.severity }}">{{ labels[f.severity] }}</span></td>
+        <td>{{ f.title }}</td>
+        <td>{{ f.asset }}</td>
+        <td><strong>{{ f.cvss.score if f.cvss else '—' }}</strong></td>
+        <td>{% if f.epss is not none %}{{ '%.1f' % (f.epss * 100) }} %{% else %}—{% endif %}</td>
+        <td>{% if f.kev %}<span class="badge b-kev">Yes</span>{% else %}—{% endif %}</td>
+        <td><span class="badge st-{{ f.status }}">{{ status_labels[f.status] }}</span></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8">No findings recorded.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+
+  {% for f in findings | sort(attribute='priority') %}
+  <article class="finding f-{{ f.severity }}" id="{{ f.id }}">
+    <div class="finding-head">
+      <h3>{{ f.id }} · {{ f.title }}</h3>
+      <div>
+        <span class="badge s-{{ f.severity }}">{{ labels[f.severity] }}</span>
+        <span class="badge st-{{ f.status }}">{{ status_labels[f.status] }}</span>
+        {% if f.ssvc_action %}<span class="badge b-meta">SSVC: {{ f.ssvc_action }}</span>{% endif %}
+        {% if f.kev %}<span class="badge b-kev">KEV · due {{ f.kev.due }}</span>{% endif %}
+        {% if f.epss is not none and f.epss >= 0.1 %}<span class="badge b-epss">EPSS {{ '%.1f' % (f.epss * 100) }} %</span>{% endif %}
+        <span class="badge b-meta">Confidence {{ f.confidence }}</span>
+      </div>
+    </div>
+    <dl class="fields">
+      <dt>Asset &amp; Location</dt><dd>{{ f.asset }} · <code>{{ f.location }}</code></dd>
+      <dt>CVSS Score</dt><dd>{% if f.cvss %}v{{ f.cvss.version }} · <strong>{{ f.cvss.score }}</strong> · <code>{{ f.cvss.vector }}</code>{% else %}Not assigned{% endif %}</dd>
+      <dt>CVE / CWE</dt><dd>{{ f.cve | join(', ') or '—' }} · {{ f.cwe | join(', ') or '—' }}</dd>
+      {% if f.source_plugin %}<dt>Source Plugin</dt><dd><code>{{ f.source_plugin }}</code></dd>{% endif %}
+      <dt>Evidence Type</dt><dd>{{ f.evidence_type }}</dd>
+      <dt>Description</dt><dd>{{ f.description }}</dd>
+    </dl>
+    <h4>Technical Evidence</h4>
+    <pre class="evidence">{{ f.evidence }}</pre>
+    <div class="action"><strong>Remediation:</strong> {{ f.remediation }}</div>
+    {% if f.references %}
+    <details>
+      <summary>External References ({{ f.references | length }})</summary>
+      <ul>
+        {% for r in f.references %}
+          {% if r.startswith('https://') %}
+            <li><a href="{{ r }}" rel="noopener noreferrer">{{ r }}</a></li>
+          {% else %}
+            <li><code>{{ r }}</code></li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    </details>
+    {% endif %}
+  </article>
+  {% endfor %}
+</section>
+
+<section id="not-tested">
+  <h2>5. Controls Not Tested</h2>
+  {% if not_tested %}
+  <div class="wrap"><table>
+    <thead><tr><th>Check / Module</th><th>Asset</th><th>Reason</th></tr></thead>
+    <tbody>
+    {% for n in not_tested %}
+      <tr><td><code>{{ n.check }}</code></td><td>{{ n.asset }}</td><td>{{ n.reason }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="alert">Listed controls could not be confirmed or ruled out and must not be interpreted as absence of vulnerabilities.</p>
+  {% else %}
+  <p class="ok">All planned controls executed successfully.</p>
+  {% endif %}
+</section>
+
+<section id="traceability">
+  <h2>6. Traceability &amp; Metadata</h2>
+  <dl class="fields">
+    {% if report.log_sha256 %}<dt>Log Integrity (SHA-256)</dt><dd><code>{{ report.log_sha256 }}</code></dd>{% endif %}
+    <dt>Generated (UTC)</dt><dd>{{ report.generated_utc }}</dd>
+  </dl>
+  <p>Findings with MEDIUM or LOW confidence require manual verification prior to closure.</p>
+</section>
+
+{% if soc_observability %}
+<section id="observability">
+  <h2>7. SOC Observability Annex</h2>
+  <div class="wrap"><table>
+    <thead><tr><th>Phase</th><th>Activity Executed</th><th>Profile</th><th>Expected Telemetry</th><th>Suggested Sensor</th></tr></thead>
+    <tbody>
+    {% for o in soc_observability %}
+      <tr>
+        <td>{{ o.phase }}</td>
+        <td>{{ o.activity }}</td>
+        <td><code>{{ o.profile }}</code></td>
+        <td>{{ o.expected_telemetry }}</td>
+        <td>{{ o.recommended_sensor }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endif %}
+
+<footer>
+  <span>TLP:{{ report.tlp }} · Confidential Technical Deliverable</span>
+  <span>{{ report.tool_version }} · Schema v{{ report.schema_version }}</span>
+</footer>
+</main>
+</body>
+</html>

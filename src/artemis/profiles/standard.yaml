@@ -1,0 +1,10 @@
+name: standard
+description: Balanced concurrency and strict timeouts for routine authorized assessments.
+allow_active: true
+concurrency: 10
+requests_per_second: 10.0
+jitter_min_sec: 0.0
+jitter_max_sec: 0.2
+timeout_sec: 10.0
+nmap_timing: "-T3"
+phase_delay_sec: 0.0

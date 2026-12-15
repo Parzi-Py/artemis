@@ -1,0 +1,80 @@
+version: "1.0"
+rules:
+  - id: HTTP-HDR-HSTS
+    title: Missing Strict-Transport-Security (HSTS) Header
+    severity: medium
+    scheme: https
+    check_type: missing_header
+    header: strict-transport-security
+    cwe: ["CWE-319", "CWE-523"]
+    description: >
+      The HTTPS response does not include a Strict-Transport-Security header,
+      leaving clients vulnerable to protocol downgrade or cookie hijacking on
+      initial unencrypted requests.
+    remediation: >
+      Configure the web server or reverse proxy to emit
+      'Strict-Transport-Security: max-age=31536000; includeSubDomains'.
+    references:
+      - "https://owasp.org/www-project-secure-headers/"
+
+  - id: HTTP-HDR-CSP
+    title: Missing Content-Security-Policy (CSP) Header
+    severity: low
+    scheme: any
+    check_type: missing_header
+    header: content-security-policy
+    cwe: ["CWE-693", "CWE-79"]
+    description: >
+      The HTTP response lacks a Content-Security-Policy header, reducing
+      defense-in-depth against Cross-Site Scripting (XSS) and unauthorized
+      resource loading.
+    remediation: >
+      Define a restrictive Content-Security-Policy tailored to application
+      origins and avoid 'unsafe-inline' where possible.
+    references:
+      - "https://owasp.org/www-project-secure-headers/"
+
+  - id: HTTP-HDR-XCTO
+    title: Missing X-Content-Type-Options Header
+    severity: low
+    scheme: any
+    check_type: missing_header
+    header: x-content-type-options
+    expected_value: nosniff
+    cwe: ["CWE-16", "CWE-693"]
+    description: >
+      The X-Content-Type-Options header is absent or not set to 'nosniff',
+      allowing browsers to MIME-sniff responses away from the declared Content-Type.
+    remediation: "Set 'X-Content-Type-Options: nosniff' on all HTTP responses."
+    references:
+      - "https://owasp.org/www-project-secure-headers/"
+
+  - id: HTTP-HDR-XFO
+    title: Missing Clickjacking Protection (X-Frame-Options / frame-ancestors)
+    severity: low
+    scheme: any
+    check_type: missing_header
+    header: x-frame-options
+    cwe: ["CWE-1021"]
+    description: >
+      The response does not specify X-Frame-Options (nor frame-ancestors in CSP),
+      which may allow the application to be embedded in an attacker-controlled frame.
+    remediation: >
+      Set 'X-Frame-Options: DENY' (or 'SAMEORIGIN') and/or define
+      'frame-ancestors' in Content-Security-Policy.
+    references:
+      - "https://owasp.org/www-project-community/attacks/Clickjacking"
+
+  - id: HTTP-HDR-SERVER-LEAK
+    title: Detailed Server Banner Exposed
+    severity: info
+    scheme: any
+    check_type: header_has_version
+    header: server
+    cwe: ["CWE-200"]
+    description: >
+      The Server response header discloses software product and version details,
+      aiding automated fingerprinting.
+    remediation: "Minimize or suppress version tokens in the Server header."
+    references:
+      - "https://owasp.org/www-project-web-security-testing-guide/"

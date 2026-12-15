@@ -1,0 +1,10 @@
+name: low-rate
+description: Low concurrency and strict rate limits for fragile networks or baseline comparisons.
+allow_active: true
+concurrency: 2
+requests_per_second: 1.0
+jitter_min_sec: 0.5
+jitter_max_sec: 1.5
+timeout_sec: 15.0
+nmap_timing: "-T2"
+phase_delay_sec: 2.0
