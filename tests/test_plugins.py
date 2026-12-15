@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from artemis.models import Asset
 from artemis.network_gate import NetworkGate, ScopeGuard, load_profile
 from artemis.plugin_manager import PluginManager, _check_binaries
-from artemis.plugins.base import ScanContext
+from artemis.plugins.base import ScanContext, collect_web_urls
 from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml, parse_nmap_xml_full
 
 
@@ -40,14 +41,42 @@ def test_build_nmap_command_custom_options(tmp_path: Path) -> None:
         verbose=True,
         reason=True,
     )
-    cmd = build_nmap_command(ctx, ["10.0.0.1"])
-    assert "-sS" in cmd
-    assert "-sU" in cmd
-    assert "-O" in cmd
-    assert "-Pn" in cmd
-    assert "-v" in cmd
-    assert "--reason" in cmd
-    assert "-p" in cmd and "22,80,443" in cmd
+    cmd_root = build_nmap_command(ctx, ["10.0.0.1"], is_root=True)
+    assert "-sS" in cmd_root
+    assert "-sU" in cmd_root
+    assert "-O" in cmd_root
+    assert "--osscan-guess" in cmd_root
+    assert "-Pn" in cmd_root
+    assert "-v" in cmd_root
+    assert "--reason" in cmd_root
+    assert "-p" in cmd_root and "22,80,443" in cmd_root
+
+    cmd_nonroot = build_nmap_command(ctx, ["10.0.0.1"], is_root=False)
+    assert "-sT" in cmd_nonroot
+    assert "-sS" not in cmd_nonroot
+    assert "-O" not in cmd_nonroot
+
+
+def test_collect_web_urls_from_discovered_assets(tmp_path: Path) -> None:
+    gate = NetworkGate(scope=ScopeGuard(authorized=["10.0.0.5"]), profile=load_profile("standard"))
+    ctx = ScanContext(
+        targets=["10.0.0.5"],
+        gate=gate,
+        config_dir=tmp_path,
+        discovered_assets=[
+            Asset(
+                id="a1",
+                name="lab.local",
+                address="10.0.0.5",
+                services=["80/tcp http (Apache)", "443/tcp https (nginx)", "8080/tcp http-proxy"],
+            )
+        ],
+    )
+    urls = collect_web_urls(ctx)
+    assert "http://lab.local" in urls
+    assert "https://lab.local" in urls
+    assert "http://lab.local:8080" in urls
+    assert collect_web_urls(ctx, https_only=True) == ["https://lab.local"]
 
 
 def test_dropin_plugin_discovery_and_safety_gate(tmp_path: Path) -> None:

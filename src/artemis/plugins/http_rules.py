@@ -17,7 +17,7 @@ from artemis.models import (
     SOCObservabilityEntry,
     Severity,
 )
-from artemis.plugins.base import PluginBase, PluginResult, ScanContext
+from artemis.plugins.base import PluginBase, PluginResult, ScanContext, collect_web_urls
 
 
 def _load_http_rules(config_dir: Path) -> list[dict]:
@@ -54,7 +54,7 @@ class HttpRulesPlugin(PluginBase):
 
     async def run(self, ctx: ScanContext) -> PluginResult:
         result = PluginResult()
-        http_targets = [t for t in ctx.targets if t.startswith(("http://", "https://"))]
+        http_targets = collect_web_urls(ctx)
         if not http_targets:
             return result
 
@@ -98,7 +98,9 @@ class HttpRulesPlugin(PluginBase):
                 if check_type == "missing_header":
                     val = lower_headers.get(hdr)
                     expected = rule.get("expected_value")
-                    if val is None or (expected and expected.lower() not in val.lower()):
+                    if hdr == "x-frame-options" and "frame-ancestors" in lower_headers.get("content-security-policy", "").lower():
+                        triggered = False
+                    elif val is None or (expected and expected.lower() not in val.lower()):
                         triggered = True
                 elif check_type == "header_has_version":
                     val = lower_headers.get(hdr, "")

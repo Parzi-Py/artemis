@@ -9,7 +9,7 @@ import subprocess
 from urllib.parse import urlparse
 
 from artemis.models import Confidence, Finding, FindingStatus, NotTested, SOCObservabilityEntry, Severity
-from artemis.plugins.base import PluginBase, PluginResult, ScanContext
+from artemis.plugins.base import PluginBase, PluginResult, ScanContext, collect_web_urls
 from artemis.storage.redaction import redact_text
 
 
@@ -23,7 +23,7 @@ class NucleiAdapterPlugin(PluginBase):
 
     async def run(self, ctx: ScanContext) -> PluginResult:
         result = PluginResult()
-        http_targets = [t for t in ctx.targets if t.startswith(("http://", "https://"))]
+        http_targets = collect_web_urls(ctx)
         if not http_targets:
             return result
 

@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from artemis.models import Confidence, Finding, FindingStatus, NotTested, SOCObservabilityEntry, Severity
-from artemis.plugins.base import PluginBase, PluginResult, ScanContext
+from artemis.plugins.base import PluginBase, PluginResult, ScanContext, collect_web_urls
 
 
 def _extract_tls_targets(targets: list[str]) -> list[str]:
@@ -124,7 +124,7 @@ class TlsAdapterPlugin(PluginBase):
 
     async def run(self, ctx: ScanContext) -> PluginResult:
         result = PluginResult()
-        tls_targets = _extract_tls_targets(ctx.targets)
+        tls_targets = _extract_tls_targets(collect_web_urls(ctx, https_only=True))
         if not tls_targets:
             return result
 

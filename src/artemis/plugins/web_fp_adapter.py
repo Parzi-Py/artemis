@@ -11,20 +11,20 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from artemis.models import Asset, NotTested, SOCObservabilityEntry
-from artemis.plugins.base import PluginBase, PluginResult, ScanContext
+from artemis.plugins.base import PluginBase, PluginResult, ScanContext, collect_web_urls
 
 
 class WebFingerprintPlugin(PluginBase):
     name = "web-fp"
-    version = "0.1.0"
+    version = "0.2.0"
     description = "Web technology and WAF detection via whatweb and wafw00f."
     category = "discovery"
     safety = "safe"
-    requires_binaries = ["whatweb", "wafw00f"]
+    requires_binaries = ["whatweb|wafw00f"]
 
     async def run(self, ctx: ScanContext) -> PluginResult:
         result = PluginResult()
-        http_targets = [t for t in ctx.targets if t.startswith(("http://", "https://"))]
+        http_targets = collect_web_urls(ctx)
         if not http_targets:
             return result
 
@@ -54,32 +54,36 @@ class WebFingerprintPlugin(PluginBase):
                 with tempfile.TemporaryDirectory() as tmpdir:
                     out_json = Path(tmpdir) / "whatweb.json"
                     cmd = [whatweb_bin, "--log-json", str(out_json), "-q", url]
-                    proc = await asyncio.to_thread(
-                        subprocess.run, cmd, capture_output=True, text=True, timeout=60, shell=False, check=False
-                    )
-                    if out_json.is_file() and proc.returncode == 0:
-                        try:
+                    try:
+                        proc = await asyncio.to_thread(
+                            subprocess.run, cmd, capture_output=True, text=True, timeout=60, shell=False, check=False
+                        )
+                        if out_json.is_file() and proc.returncode == 0:
                             entries = json.loads(out_json.read_text(encoding="utf-8"))
                             for entry in entries if isinstance(entries, list) else []:
                                 techs.extend(entry.get("plugins", {}).keys())
-                        except Exception:
-                            pass
+                    except Exception as exc:
+                        result.not_tested.append(
+                            NotTested(check="web-fp:whatweb", asset=host, reason=f"whatweb error: {exc}")
+                        )
 
             if wafw00f_bin:
                 await ctx.gate.limiter.acquire()
                 cmd = [wafw00f_bin, "-o", "-", "-f", "json", url]
-                proc = await asyncio.to_thread(
-                    subprocess.run, cmd, capture_output=True, text=True, timeout=60, shell=False, check=False
-                )
-                if proc.returncode == 0 and proc.stdout.strip():
-                    try:
+                try:
+                    proc = await asyncio.to_thread(
+                        subprocess.run, cmd, capture_output=True, text=True, timeout=60, shell=False, check=False
+                    )
+                    if proc.returncode == 0 and proc.stdout.strip():
                         waf_data = json.loads(proc.stdout)
                         if isinstance(waf_data, list) and waf_data:
                             detected = waf_data[0].get("firewall")
                             if detected and str(detected).lower() != "none":
                                 waf_name = str(detected)
-                    except Exception:
-                        pass
+                except Exception as exc:
+                    result.not_tested.append(
+                        NotTested(check="web-fp:wafw00f", asset=host, reason=f"wafw00f error: {exc}")
+                    )
 
             result.assets.append(
                 Asset(

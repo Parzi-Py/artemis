@@ -8,6 +8,7 @@ randomize hosts, max rate, max retries). Protocol manipulation flags
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import shutil
 import subprocess
@@ -151,13 +152,34 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
     return assets
 
 
-def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
-    """Build a safe Nmap argument list from ScanContext (no shell=True)."""
-    scan_flag = "-sS" if ctx.scan_type == "syn" else "-sT"
+def _is_root() -> bool:
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def build_nmap_command(
+    ctx: ScanContext,
+    targets: list[str],
+    *,
+    is_root: bool | None = None,
+) -> list[str]:
+    """Build a safe Nmap argument list from ScanContext (no shell=True).
+
+    Automatically avoids Nmap flag combinations that require root or conflict
+    (e.g. -sT with -D) so discovery still succeeds cleanly.
+    """
+    privileged = _is_root() if is_root is None else is_root
+    profile = ctx.gate.profile
+    has_decoys = bool(getattr(profile, "nmap_decoys", None)) and privileged
+
+    if (ctx.scan_type == "syn" or has_decoys) and privileged:
+        scan_flag = "-sS"
+    else:
+        scan_flag = "-sT"
+
     cmd = ["nmap", scan_flag, "-sV"]
-    if ctx.udp:
+    if ctx.udp and privileged:
         cmd.append("-sU")
-    if ctx.os_detect:
+    if ctx.os_detect and privileged:
         cmd.extend(["-O", "--osscan-guess"])
     if ctx.skip_ping:
         cmd.append("-Pn")
@@ -171,13 +193,12 @@ def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
         cmd.extend(["--top-ports", str(ctx.top_ports)])
     cmd.extend(["-oX", "-"])
 
-    # --- Stealth profile parameters ---
-    profile = ctx.gate.profile
+    # --- Profile timing & rate parameters ---
     if getattr(profile, "nmap_timing", None):
         cmd.append(profile.nmap_timing)
-    if getattr(profile, "nmap_decoys", None):
+    if has_decoys:
         cmd.extend(["-D", profile.nmap_decoys])
-    if getattr(profile, "nmap_source_port", None):
+    if getattr(profile, "nmap_source_port", None) and privileged:
         cmd.extend(["--source-port", str(profile.nmap_source_port)])
     if getattr(profile, "nmap_randomize_hosts", False):
         cmd.append("--randomize-hosts")
@@ -226,7 +247,25 @@ class NmapAdapterPlugin(PluginBase):
             return result
 
         nmap_targets = sorted({_target_for_nmap(t) for t in ctx.targets})
-        cmd = build_nmap_command(ctx, nmap_targets)
+        privileged = _is_root()
+        if not privileged:
+            if ctx.os_detect:
+                result.not_tested.append(
+                    NotTested(
+                        check="nmap-discovery:os-detect",
+                        asset=",".join(nmap_targets),
+                        reason="OS detection (-O) requires root; run with 'sudo $(which artemis) scan ...'. Continuing with TCP connect + version scan.",
+                    )
+                )
+            if ctx.scan_type == "syn":
+                result.not_tested.append(
+                    NotTested(
+                        check="nmap-discovery:syn-scan",
+                        asset=",".join(nmap_targets),
+                        reason="SYN scan (-sS) requires root; fell back to TCP connect (-sT).",
+                    )
+                )
+        cmd = build_nmap_command(ctx, nmap_targets, is_root=privileged)
 
         try:
             proc = await asyncio.to_thread(

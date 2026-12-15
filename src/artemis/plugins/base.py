@@ -6,9 +6,41 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
+import re
 
 from artemis.models import Asset, Finding, NotTested, SOCObservabilityEntry
 from artemis.network_gate import NetworkGate
+
+_PORT_PROTO_RE = re.compile(r"^(\d+)/tcp\s+(\S+)")
+
+
+def collect_web_urls(ctx: "ScanContext", *, https_only: bool = False) -> list[str]:
+    """Return explicit http(s):// targets plus web URLs derived from Nmap-discovered assets."""
+    urls: list[str] = []
+    for t in ctx.targets:
+        if https_only and t.startswith("https://"):
+            urls.append(t)
+        elif not https_only and t.startswith(("http://", "https://")):
+            urls.append(t)
+
+    for asset in ctx.discovered_assets:
+        host = asset.name or asset.address
+        for svc in asset.services:
+            m = _PORT_PROTO_RE.match(svc.strip())
+            if not m:
+                continue
+            port = int(m.group(1))
+            svc_name = m.group(2).lower()
+            is_https = "https" in svc_name or "ssl/http" in svc_name or port in {443, 8443}
+            is_http = "http" in svc_name or port in {80, 8000, 8080, 8081, 3000}
+            if is_https:
+                url = f"https://{host}" if port == 443 else f"https://{host}:{port}"
+                urls.append(url)
+            elif not https_only and is_http:
+                url = f"http://{host}" if port == 80 else f"http://{host}:{port}"
+                urls.append(url)
+
+    return list(dict.fromkeys(urls))
 
 
 @dataclass

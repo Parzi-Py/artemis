@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from artemis.models import Asset, Confidence, Finding, FindingStatus, Severity
-from artemis.plugins.nmap_adapter import parse_nmap_xml
+from artemis.plugins.nmap_adapter import parse_nmap_xml_full
 from artemis.storage.redaction import redact_text
 
 SUPPORTED_IMPORT_FORMATS = (
@@ -257,7 +257,7 @@ def import_external_report(fmt: str, input_file: Path) -> tuple[list[Asset], lis
     text = input_file.read_text(encoding="utf-8")
 
     if fmt_norm == "nmap-xml":
-        return parse_nmap_xml(text), []
+        return parse_nmap_xml_full(text)
     if fmt_norm == "nuclei-jsonl":
         return _import_nuclei_jsonl(text)
     if fmt_norm == "testssl-json":
