@@ -72,6 +72,7 @@ code{
   border-radius:2px;
   word-break:break-all;
 }
+code.nowrap{word-break:normal;white-space:nowrap}
 .banner{
   background:var(--surface);
   border:1px solid var(--line);
@@ -328,20 +329,43 @@ footer{
 <section id="assets">
   <h2>3. Evaluated Asset Inventory</h2>
   <div class="wrap"><table>
-    <thead><tr><th>Asset</th><th>Address</th><th>Operating System</th><th>Detected Services</th></tr></thead>
+    <thead><tr><th>Asset</th><th>Address</th><th>Operating System</th><th>Open Services</th><th>WAF / Tech</th></tr></thead>
     <tbody>
     {% for a in assets %}
       <tr>
         <td><strong>{{ a.name }}</strong></td>
-        <td><code>{{ a.address }}</code></td>
+        <td><code class="nowrap">{{ a.address }}</code></td>
         <td>{{ a.os }}</td>
-        <td>{{ a.services | join(', ') }}</td>
+        <td><strong>{{ a.services | length }}</strong></td>
+        <td>{{ a.waf_detected or '—' }}{% if a.technologies %} · {{ a.technologies | join(', ') }}{% endif %}</td>
       </tr>
     {% else %}
-      <tr><td colspan="4">No assets recorded.</td></tr>
+      <tr><td colspan="5">No assets recorded.</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
+
+  {% set has_services = assets | selectattr('services') | list | length > 0 %}
+  {% if has_services %}
+  <h3>Detected Services</h3>
+  <div class="wrap"><table>
+    <thead><tr><th>Asset</th><th>Port / Proto</th><th>Service</th><th>Product &amp; Version</th><th>Reason</th></tr></thead>
+    <tbody>
+    {% for a in assets %}
+      {% for raw_svc in a.services %}
+        {% set svc = raw_svc | parse_service %}
+        <tr>
+          <td><strong>{{ a.name }}</strong></td>
+          <td><code class="nowrap">{{ svc.port }}</code></td>
+          <td>{{ svc.service }}</td>
+          <td>{{ svc.product }}</td>
+          <td>{% if svc.reason != '—' %}<span class="badge b-meta">{{ svc.reason }}</span>{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
 </section>
 
 <section id="findings">

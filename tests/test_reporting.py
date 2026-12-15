@@ -25,7 +25,7 @@ def _sample_report() -> ScanReport:
     return ScanReport(
         report=ReportMeta(scan_id="ART-TEST-001", profile="standard"),
         scope=ScopeInfo(authorized=["https://lab.local"]),
-        assets=[Asset(id="a1", name="lab.local", address="127.0.0.1", services=["443/tcp https"])],
+        assets=[Asset(id="a1", name="lab.local", address="127.0.0.1", services=["443/tcp https (nginx 1.18.0) [syn-ack]"])],
         findings=[
             Finding(
                 id="ART-001",
@@ -55,6 +55,9 @@ def test_html_escapes_untrusted_input_and_blocks_non_https_links() -> None:
     assert "<img src=x onerror=alert(1)>" not in html
     assert 'href="https://owasp.org/"' in html
     assert 'href="javascript:alert(1)"' not in html
+    assert "Detected Services" in html
+    assert "nginx 1.18.0" in html
+    assert "syn-ack" in html
 
 
 def test_json_output_is_valid() -> None:
