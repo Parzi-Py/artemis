@@ -47,12 +47,28 @@ DEFAULT_CONFIG_DIR = Path.home() / ".config" / "artemis"
 
 app = typer.Typer(
     name="artemis",
-    help="Artemis — Modular vulnerability assessment & consolidation platform for Kali Linux.",
+    help=(
+        "Artemis — Modular, non-destructive vulnerability assessment & consolidation platform for Kali Linux.\n\n"
+        "Capabilities:\n"
+        "  • Discovery & Analysis: passive OSINT (crt.sh/DNS), Nmap (-oX), web/WAF fingerprinting, TLS/SSL, HTTP YAML rules, Nuclei, and SSH package checks.\n"
+        "  • Multi-Tool Consolidation: import Nmap XML, Nuclei JSONL, testssl JSON, OWASP ZAP JSON, Burp XML, SARIF 2.1.0, and Greenbone XML.\n"
+        "  • Backport-Aware Intelligence: local cache for CISA KEV, FIRST EPSS, Debian Security Tracker, and CPE correlation with SSVC prioritization.\n"
+        "  • Deliverables: formal self-contained HTML (default), JSON, SARIF 2.1.0, Markdown, OCSF JSONL, OpenVEX, and DefectDojo JSON."
+    ),
+    epilog=(
+        "Examples:\n"
+        "  artemis plugins list\n"
+        "  artemis update-db\n"
+        "  artemis scan -t 192.168.56.10 --ports 22,80,443 --verbose --reason -o ./reports\n"
+        "  artemis import --from nmap-xml scan.xml --enrich -f html,sarif,dojo -o ./reports\n"
+        "  artemis diff ./reports/BASE.json ./reports/CURR.json -f html -o ./diff.html\n\n"
+        "Exit Codes: 0 = OK | 1 = Findings >= --fail-on threshold | 2 = Config/scope/runtime error"
+    ),
     context_settings={"help_option_names": ["-h", "--help"]},
     no_args_is_help=True,
 )
 plugins_app = typer.Typer(
-    help="List, inspect, or validate built-in and external plugins.",
+    help="List, inspect, or validate built-in, entry-point, and drop-in plugins (~/.config/artemis/plugins/).",
     context_settings={"help_option_names": ["-h", "--help"]},
     no_args_is_help=True,
 )
@@ -120,47 +136,55 @@ def main(
     """Artemis root CLI callback."""
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports\n"
+        "  artemis scan -t 192.168.56.10 --ports 22,80,443,8000-8100 --verbose --reason\n"
+        "  artemis scan -t https://lab.local --proxy http://127.0.0.1:8080 -k\n"
+        "  artemis scan -c lab.yaml --fail-on high --json-stdout > report.json"
+    )
+)
 def scan(
-    scan_config: Optional[Path] = typer.Option(None, "-c", "--scan-config", help="YAML file with reusable scan options."),
-    target: list[str] = typer.Option([], "-t", "--target", help="Target IP, CIDR, hostname, or URL (repeatable)."),
-    targets_file: Optional[Path] = typer.Option(None, "-T", "--targets-file", help="File containing authorized targets."),
-    exclude: list[str] = typer.Option([], "-x", "--exclude", help="Target IP, CIDR, or host to exclude (repeatable)."),
-    window: Optional[str] = typer.Option(None, "--window", help="Authorized assessment window label for the report."),
-    profile: Optional[str] = typer.Option(None, "-p", "--profile", help="Cadence profile: passive | low-rate | standard."),
-    plugins: Optional[str] = typer.Option(None, "--plugins", help="Comma-separated list of plugins to run."),
-    exclude_plugins: Optional[str] = typer.Option(None, "--exclude-plugins", help="Comma-separated list of plugins to skip."),
-    allow_intrusive: bool = typer.Option(False, "--allow-intrusive", help="Explicitly allow plugins marked as 'intrusive'."),
-    ports: Optional[str] = typer.Option(None, "--ports", help="Custom port list/range for Nmap (e.g. '22,80,443,8000-8100')."),
-    top_ports: Optional[int] = typer.Option(None, "--top-ports", help="Number of top ports to scan when --ports is omitted [default: 100]."),
-    scan_type: Optional[str] = typer.Option(None, "--scan-type", help="Nmap scan type: connect (-sT) | syn (-sS)."),
-    udp: bool = typer.Option(False, "--udp", help="Include Nmap UDP discovery (-sU)."),
-    os_detect: bool = typer.Option(False, "--os-detect", help="Enable Nmap OS detection (-O)."),
-    skip_ping: bool = typer.Option(False, "--skip-ping", help="Treat all hosts as online (Nmap -Pn)."),
-    verbose: bool = typer.Option(False, "--verbose", help="Enable verbose scan progress and detailed output (includes Nmap -v)."),
-    reason: bool = typer.Option(False, "--reason", help="Show detection reasons for ports, findings, and skipped checks (includes Nmap --reason)."),
-    nmap_scripts: Optional[str] = typer.Option(None, "--nmap-scripts", help="Safe NSE scripts or categories for nmap_adapter."),
-    auth_ssh: Optional[str] = typer.Option(None, "--auth-ssh", help="Enable authenticated mode via SSH (user@host)."),
-    timeout: Optional[float] = typer.Option(None, "--timeout", help="Override HTTP timeout in seconds."),
-    concurrency: Optional[int] = typer.Option(None, "--concurrency", help="Override max concurrent requests."),
-    rps: Optional[float] = typer.Option(None, "--rps", help="Override requests per second."),
-    user_agent: Optional[str] = typer.Option(None, "--user-agent", help="Custom HTTP User-Agent string."),
-    header: list[str] = typer.Option([], "-H", "--header", help="Custom HTTP header 'Name: Value' (repeatable)."),
-    proxy: Optional[str] = typer.Option(None, "--proxy", help="Route HTTP traffic through proxy (e.g. http://127.0.0.1:8080)."),
-    insecure: bool = typer.Option(False, "-k", "--insecure", help="Allow self-signed TLS certificates in HTTP checks."),
-    no_dns_resolve: bool = typer.Option(False, "--no-dns-resolve", help="Skip DNS IP revalidation in ScopeGuard."),
-    min_severity: Optional[Severity] = typer.Option(None, "--min-severity", help="Filter findings below this severity."),
-    formats: Optional[str] = typer.Option(None, "-f", "--format", help="Output formats (comma-separated): html,json."),
-    output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", help="Directory for generated deliverables."),
-    title: Optional[str] = typer.Option(None, "--title", help="Custom report title."),
-    tlp: Optional[str] = typer.Option(None, "--tlp", help="TLP classification: CLEAR|GREEN|AMBER|AMBER+STRICT|RED."),
-    soc_annex: bool = typer.Option(False, "--soc-annex", help="Include Section 7 (SOC Observability Annex) in the HTML report."),
-    vex: Optional[Path] = typer.Option(None, "--vex", help="Apply OpenVEX document to mark confirmed non-affected findings."),
-    json_stdout: bool = typer.Option(False, "--json-stdout", help="Print clean JSON report to stdout."),
-    fail_on: Optional[Severity] = typer.Option(None, "--fail-on", help="Return exit code 1 if findings >= severity."),
-    config_dir: Path = typer.Option(DEFAULT_CONFIG_DIR, "--config", help="Path to custom configuration directory."),
+    scan_config: Optional[Path] = typer.Option(None, "-c", "--scan-config", rich_help_panel="Target & Scope", help="YAML file with reusable scan options (CLI flags override file values)."),
+    target: list[str] = typer.Option([], "-t", "--target", rich_help_panel="Target & Scope", help="Target IP, CIDR, hostname, or URL (repeatable)."),
+    targets_file: Optional[Path] = typer.Option(None, "-T", "--targets-file", rich_help_panel="Target & Scope", help="File containing authorized targets (one per line; # comments ignored)."),
+    exclude: list[str] = typer.Option([], "-x", "--exclude", rich_help_panel="Target & Scope", help="Target IP, CIDR, or host to always exclude (repeatable)."),
+    window: Optional[str] = typer.Option(None, "--window", rich_help_panel="Target & Scope", help="Authorized assessment window label shown in the report."),
+    profile: Optional[str] = typer.Option(None, "-p", "--profile", rich_help_panel="Profiles & Plugins", help="Profile: passive | low-rate | standard | stealth-low | stealth-mid | stealth-high [default: standard]."),
+    plugins: Optional[str] = typer.Option(None, "--plugins", rich_help_panel="Profiles & Plugins", help="Comma-separated plugins to run (e.g. nmap-discovery,http-rules,tls-adapter)."),
+    exclude_plugins: Optional[str] = typer.Option(None, "--exclude-plugins", rich_help_panel="Profiles & Plugins", help="Comma-separated plugins to skip (e.g. passive-ct)."),
+    allow_intrusive: bool = typer.Option(False, "--allow-intrusive", rich_help_panel="Profiles & Plugins", help="Explicitly allow plugins or templates marked as 'intrusive'."),
+    ports: Optional[str] = typer.Option(None, "--ports", rich_help_panel="Discovery, Nmap & Auth", help="Specific ports or ranges for Nmap (e.g. '22,80,443,8000-8100')."),
+    top_ports: Optional[int] = typer.Option(None, "--top-ports", rich_help_panel="Discovery, Nmap & Auth", help="Number of top ports to scan when --ports is omitted [default: 100]."),
+    scan_type: Optional[str] = typer.Option(None, "--scan-type", rich_help_panel="Discovery, Nmap & Auth", help="Nmap TCP scan type: connect (-sT, no root) | syn (-sS, requires root) [default: connect]."),
+    udp: bool = typer.Option(False, "--udp", rich_help_panel="Discovery, Nmap & Auth", help="Include Nmap UDP port discovery (-sU)."),
+    os_detect: bool = typer.Option(False, "--os-detect", rich_help_panel="Discovery, Nmap & Auth", help="Enable Nmap OS fingerprinting (-O)."),
+    skip_ping: bool = typer.Option(False, "--skip-ping", rich_help_panel="Discovery, Nmap & Auth", help="Treat all hosts as online without ICMP ping (Nmap -Pn)."),
+    verbose: bool = typer.Option(False, "--verbose", rich_help_panel="Discovery, Nmap & Auth", help="Show per-plugin progress, Nmap -v, and Controls Not Tested table in console."),
+    reason: bool = typer.Option(False, "--reason", rich_help_panel="Discovery, Nmap & Auth", help="Show port state reasons (Nmap --reason), evidence types, and skipped reasons."),
+    nmap_scripts: Optional[str] = typer.Option(None, "--nmap-scripts", rich_help_panel="Discovery, Nmap & Auth", help="Safe NSE scripts or categories passed to nmap-discovery."),
+    auth_ssh: Optional[str] = typer.Option(None, "--auth-ssh", rich_help_panel="Discovery, Nmap & Auth", help="Enable authenticated Debian/Ubuntu package inventory via SSH (user@host)."),
+    timeout: Optional[float] = typer.Option(None, "--timeout", rich_help_panel="Network & HTTP Overrides", help="Override profile HTTP timeout in seconds."),
+    concurrency: Optional[int] = typer.Option(None, "--concurrency", rich_help_panel="Network & HTTP Overrides", help="Override profile max concurrent requests."),
+    rps: Optional[float] = typer.Option(None, "--rps", rich_help_panel="Network & HTTP Overrides", help="Override profile requests per second."),
+    user_agent: Optional[str] = typer.Option(None, "--user-agent", rich_help_panel="Network & HTTP Overrides", help="Custom HTTP User-Agent string."),
+    header: list[str] = typer.Option([], "-H", "--header", rich_help_panel="Network & HTTP Overrides", help="Custom HTTP header 'Name: Value' (repeatable)."),
+    proxy: Optional[str] = typer.Option(None, "--proxy", rich_help_panel="Network & HTTP Overrides", help="Route HTTP traffic through proxy (e.g. http://127.0.0.1:8080 for Burp/ZAP)."),
+    insecure: bool = typer.Option(False, "-k", "--insecure", rich_help_panel="Network & HTTP Overrides", help="Allow self-signed TLS certificates in HTTP checks."),
+    no_dns_resolve: bool = typer.Option(False, "--no-dns-resolve", rich_help_panel="Network & HTTP Overrides", help="Skip DNS IP revalidation in ScopeGuard."),
+    min_severity: Optional[Severity] = typer.Option(None, "--min-severity", rich_help_panel="Deliverables & CI/CD", help="Filter findings below this severity (critical|high|medium|low|info)."),
+    formats: Optional[str] = typer.Option(None, "-f", "--format", rich_help_panel="Deliverables & CI/CD", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
+    output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", rich_help_panel="Deliverables & CI/CD", help="Directory for generated deliverables [default: ./artemis-reports]."),
+    title: Optional[str] = typer.Option(None, "--title", rich_help_panel="Deliverables & CI/CD", help="Custom report title."),
+    tlp: Optional[str] = typer.Option(None, "--tlp", rich_help_panel="Deliverables & CI/CD", help="TLP classification: CLEAR | GREEN | AMBER | AMBER+STRICT | RED [default: AMBER]."),
+    soc_annex: bool = typer.Option(False, "--soc-annex", rich_help_panel="Deliverables & CI/CD", help="Include Section 7 (SOC Observability Annex) in HTML and SARIF outputs."),
+    vex: Optional[Path] = typer.Option(None, "--vex", rich_help_panel="Deliverables & CI/CD", help="Apply OpenVEX document to mark confirmed non-affected findings."),
+    json_stdout: bool = typer.Option(False, "--json-stdout", rich_help_panel="Deliverables & CI/CD", help="Print clean JSON report to stdout (disables formatted console output)."),
+    fail_on: Optional[Severity] = typer.Option(None, "--fail-on", rich_help_panel="Deliverables & CI/CD", help="Exit with code 1 if any finding >= severity (for CI/CD gates)."),
+    config_dir: Path = typer.Option(DEFAULT_CONFIG_DIR, "--config", rich_help_panel="Deliverables & CI/CD", help="Path to custom configuration directory [default: ~/.config/artemis]."),
 ) -> None:
-    """Run a vulnerability assessment against authorized targets."""
+    """Run a vulnerability assessment against authorized targets, correlate with local intelligence, and generate deliverables."""
     try:
         cfg = _load_scan_config(scan_config)
         custom_headers = _parse_headers(list(cfg.get("headers", [])) + list(header))
@@ -323,17 +347,24 @@ def scan(
             raise typer.Exit(code=1)
 
 
-@app.command("import")
+@app.command(
+    "import",
+    epilog=(
+        "Examples:\n"
+        "  artemis import --from nmap-xml scan.xml --enrich -f html,sarif,dojo -o ./reports\n"
+        "  artemis import --from zap-json zap.json --vex verified.vex.json -f html -o ./reports"
+    ),
+)
 def import_cmd(
     input_file: Path = typer.Argument(..., help="External scanner report file to import."),
     source_format: str = typer.Option(..., "--from", help=f"Source format: {' | '.join(SUPPORTED_IMPORT_FORMATS)}."),
-    formats: str = typer.Option("html", "-f", "--format", help="Output formats (comma-separated): html,json,sarif,md,ocsf,vex."),
-    output_dir: Path = typer.Option(Path("./artemis-reports"), "-o", "--output-dir", help="Directory for generated deliverables."),
-    enrich: bool = typer.Option(False, "--enrich", help="Correlate imported findings with local intel DB (KEV/EPSS/SSVC)."),
+    formats: str = typer.Option("html", "-f", "--format", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
+    output_dir: Path = typer.Option(Path("./artemis-reports"), "-o", "--output-dir", help="Directory for generated deliverables [default: ./artemis-reports]."),
+    enrich: bool = typer.Option(False, "--enrich", help="Correlate imported assets/CVEs with local intel DB (cve_cache, KEV, EPSS, SSVC)."),
     vex: Optional[Path] = typer.Option(None, "--vex", help="Apply OpenVEX document to mark confirmed non-affected findings."),
     title: str = typer.Option("Imported Vulnerability Assessment Report", "--title", help="Custom report title."),
 ) -> None:
-    """Import external scanner reports into Artemis and generate deliverables."""
+    """Import external scanner reports, normalize findings, optionally enrich with local intel, and export deliverables."""
     if not input_file.is_file():
         console.print(f"[red]Input file not found: {input_file}[/red]")
         raise typer.Exit(code=2)
@@ -371,14 +402,20 @@ def import_cmd(
     print_summary(report, console=console)
 
 
-@app.command()
+@app.command(
+    epilog=(
+        "Examples:\n"
+        "  artemis diff ./reports/BASE.json ./reports/CURR.json\n"
+        "  artemis diff ./reports/BASE.json ./reports/CURR.json -f html -o ./diff.html"
+    )
+)
 def diff(
-    baseline: str = typer.Argument(..., help="Baseline scan ID (in DB) or JSON report file path."),
-    current: str = typer.Argument(..., help="Current scan ID (in DB) or JSON report file path."),
-    output_format: str = typer.Option("console", "-f", "--format", help="Output format: console | html | json | md."),
-    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Write diff output to a file."),
+    baseline: str = typer.Argument(..., help="Baseline scan ID (in local DB) or JSON report file path."),
+    current: str = typer.Argument(..., help="Current scan ID (in local DB) or JSON report file path."),
+    output_format: str = typer.Option("console", "-f", "--format", help="Output format: console | html | json | md [default: console]."),
+    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Write diff output to a specific file."),
 ) -> None:
-    """Compare two scans using stable finding hashes (new, persistent, remediated)."""
+    """Compare two scans using stable finding hashes to identify new, persistent, and remediated findings."""
     db = ArtemisDB()
 
     def _load(ref: str) -> ScanReport:
