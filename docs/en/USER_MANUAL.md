@@ -38,22 +38,41 @@ export ARTEMIS_AUDIT_KEY="your-base64-fernet-key"
 
 ---
 
-## 2. Profiles (`-p / --profile`)
+## 2. Profiles Comparative Table (`-p / --profile`)
 
 Artemis includes six built-in YAML profiles in `src/artemis/profiles/` (overridable in `~/.config/artemis/profiles/<name>.yaml`):
 
-| Profile | Behavior & Purpose |
-| :--- | :--- |
-| `passive` | Zero active packets (`-T0`, 0.5 req/s). Passive discovery (`crt.sh`/DNS) and report imports only. |
-| `low-rate` | Low-frequency active probing (`-T2`, 2 req/s, 10s inter-phase delay). Safe for fragile networks. |
-| `standard` | Default balanced cadence (`-T3`, 10 req/s, 8 concurrent workers) for routine assessments. |
-| `stealth-low` | Low-intensity stealth profile configuration. |
-| `stealth-mid` | Medium-intensity stealth profile configuration. |
-| `stealth-high` | High-intensity stealth profile configuration. |
+| Profile | Active? | Nmap Timing | Max RPS | Concurrency | Jitter (s) | Phase Delay | Extra Behavior | What It Does / Best Use |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| `passive` | No | `-T0` | 0.5 | 1 | 0.0–0.2 | 30.0s | Zero active probes | Passive OSINT (`crt.sh`/DNS) and report imports only; never touches target ports/HTTP. |
+| `low-rate` | Yes | `-T2` | 2.0 | 2 | 0.2–0.6 | 10.0s | Standard UA | Slow, predictable active probing; safe for fragile production networks. |
+| `standard` | Yes | `-T3` | 10.0 | 8 | 0.0–0.1 | 0.0s | Standard UA | Default balanced cadence for routine authorized vulnerability assessments. |
+| `stealth-low` | Yes | `-T3` | 5.0 | 8 | 0.1–0.5 | 0.5s | `--randomize-hosts`, `--max-rate 50` | Near-normal pacing with mild jitter and randomized host order. |
+| `stealth-mid` | Yes | `-T2` | 2.0 | 4 | 0.5–2.0 | 2.0s | `-D RND:3`, `--source-port 443`, `browser_common` UA, no redirects | Moderate pacing with decoys and browser-like User-Agent. |
+| `stealth-high` | Yes | `-T1` | 0.5 | 2 | 2.0–8.0 | 5.0s | `-D RND:5`, `--source-port 53`, `--max-rate 5`, `browser_common` UA, no redirects | Very slow, low-density traffic with high jitter and decoys. |
 
 ---
 
-## 3. Command Examples
+## 3. Complete Command Reference (Syntax & What Each Command Does)
+
+| Command | Exact Syntax | What It Does |
+| :--- | :--- | :--- |
+| **Root Help** | `artemis -h` | Displays capabilities, available commands, exit codes, and quick examples. |
+| **Version** | `artemis -v` | Prints Artemis version and normalized data schema version. |
+| **Scan** | `artemis scan -t <target> [OPTIONS]` | Runs discovery and vulnerability checks against authorized targets, correlates with local intel (`cve_cache`, KEV, EPSS, SSVC), saves to SQLite, and writes deliverables. |
+| **Import** | `artemis import --from <fmt> <file> [OPTIONS]` | Imports external reports (`nmap-xml`, `nuclei-jsonl`, `testssl-json`, `zap-json`, `burp-xml`, `sarif`, `greenbone`), normalizes them, optionally enriches (`--enrich`), and exports unified reports. |
+| **Diff** | `artemis diff <baseline> <current> [-f console\|html\|json\|md] [-o file]` | Compares two scans (by DB `scan_id` or `.json` file) via `stable_hash` to list **New**, **Persistent**, and **Remediated** findings. |
+| **Plugins List** | `artemis plugins list` | Lists all built-in, `entry_points`, and `~/.config/artemis/plugins/` plugins with category, safety level, and binary status. |
+| **Plugins Info** | `artemis plugins info <name>` | Shows version, description, category, safety level, and required binaries for a specific plugin. |
+| **Plugins Validate** | `artemis plugins validate` | Checks syntax of local drop-in Python plugins and custom YAML rules before scanning. |
+| **Update DB** | `artemis update-db [--sources kev,epss,debian] [--debian-release bookworm]` | Downloads and caches CISA KEV, FIRST EPSS, and Debian Security Tracker locally. |
+| **Export DB** | `artemis export-db <bundle.tar.gz>` | Packages `artemis.db` and generates a `.sha256` manifest for air-gapped transfer. |
+| **Import DB** | `artemis import-db <bundle.tar.gz>` | Verifies `.sha256` integrity and imports an offline intelligence bundle. |
+| **Purge** | `artemis purge [--older-than 30 \| --all]` | Deletes stored scan records older than `N` days (or all records with `--all`). |
+
+---
+
+## 4. Practical Command Examples
 
 ### A. Running Scans (`artemis scan`)
 

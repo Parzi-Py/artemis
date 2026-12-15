@@ -38,22 +38,41 @@ export ARTEMIS_AUDIT_KEY="tu-clave-fernet-base64"
 
 ---
 
-## 2. Perfiles disponibles (`-p / --profile`)
+## 2. Tabla comparativa de perfiles (`-p / --profile`)
 
 Artemis incluye seis perfiles YAML en `src/artemis/profiles/` (puedes sobrescribirlos o crear propios en `~/.config/artemis/profiles/<nombre>.yaml`):
 
-| Perfil | Comportamiento y propósito |
-| :--- | :--- |
-| `passive` | Cero paquetes activos hacia el objetivo (`-T0`, 0.5 req/s). Solo descubrimiento pasivo (`crt.sh`/DNS) e importación. |
-| `low-rate` | Sondeo activo de baja frecuencia (`-T2`, 2 req/s, 10s de pausa entre fases). Ideal para redes sensibles. |
-| `standard` | Cadencia equilibrada por defecto (`-T3`, 10 req/s, 8 hilos) para evaluaciones habituales. |
-| `stealth-low` | Perfil de baja intensidad (`stealth-low.yaml`). |
-| `stealth-mid` | Perfil de intensidad media (`stealth-mid.yaml`). |
-| `stealth-high` | Perfil de alta restricción (`stealth-high.yaml`). |
+| Perfil | ¿Activo? | Timing Nmap | Máx. RPS | Hilos | Jitter (s) | Pausa entre fases | Comportamiento adicional | Qué hace / Cuándo usarlo |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- | :--- |
+| `passive` | No | `-T0` | 0.5 | 1 | 0.0–0.2 | 30.0s | Cero sondas activas | Solo descubrimiento pasivo (`crt.sh`/DNS) e importación de reportes; no toca puertos ni HTTP del objetivo. |
+| `low-rate` | Sí | `-T2` | 2.0 | 2 | 0.2–0.6 | 10.0s | UA estándar | Sondeo activo lento y predecible; seguro para redes de producción sensibles. |
+| `standard` | Sí | `-T3` | 10.0 | 8 | 0.0–0.1 | 0.0s | UA estándar | Cadencia equilibrada por defecto para evaluaciones autorizadas habituales. |
+| `stealth-low` | Sí | `-T3` | 5.0 | 8 | 0.1–0.5 | 0.5s | `--randomize-hosts`, `--max-rate 50` | Ritmo casi normal con jitter ligero y orden aleatorio de hosts. |
+| `stealth-mid` | Sí | `-T2` | 2.0 | 4 | 0.5–2.0 | 2.0s | `-D RND:3`, `--source-port 443`, UA `browser_common`, sin redirecciones | Ritmo moderado con decoys y User-Agent común de navegador. |
+| `stealth-high` | Sí | `-T1` | 0.5 | 2 | 2.0–8.0 | 5.0s | `-D RND:5`, `--source-port 53`, `--max-rate 5`, UA `browser_common`, sin redirecciones | Tráfico muy lento y de baja densidad con jitter alto y decoys. |
 
 ---
 
-## 3. Ejemplos prácticos de uso
+## 3. Lista completa de comandos (sintaxis y qué hace cada uno)
+
+| Comando | Sintaxis exacta | Qué hace |
+| :--- | :--- | :--- |
+| **Ayuda general** | `artemis -h` | Muestra capacidades, lista de comandos, códigos de salida y ejemplos rápidos. |
+| **Versión** | `artemis -v` | Imprime la versión de Artemis y la versión del esquema de datos. |
+| **Escanear** | `artemis scan -t <objetivo> [OPCIONES]` | Ejecuta descubrimiento y análisis sobre objetivos autorizados, correlaciona con inteligencia local (`cve_cache`, KEV, EPSS, SSVC), guarda en SQLite y genera entregables. |
+| **Importar** | `artemis import --from <formato> <archivo> [OPCIONES]` | Importa reportes externos (`nmap-xml`, `nuclei-jsonl`, `testssl-json`, `zap-json`, `burp-xml`, `sarif`, `greenbone`), los normaliza, opcionalmente enriquece (`--enrich`) y exporta reportes unificados. |
+| **Comparar (Diff)** | `artemis diff <base> <actual> [-f console\|html\|json\|md] [-o archivo]` | Compara dos escaneos (por `scan_id` en BD o archivo `.json`) usando `stable_hash` para listar hallazgos **Nuevos**, **Persistentes** y **Remediados**. |
+| **Listar plugins** | `artemis plugins list` | Lista todos los plugins integrados, `entry_points` y locales (`~/.config/artemis/plugins/`), mostrando categoría, seguridad y estado de binarios. |
+| **Info de plugin** | `artemis plugins info <nombre>` | Muestra versión, descripción, categoría, nivel de seguridad y binarios requeridos de un plugin específico. |
+| **Validar plugins** | `artemis plugins validate` | Verifica la sintaxis de plugins Python locales y reglas YAML personalizadas antes de escanear. |
+| **Actualizar BD** | `artemis update-db [--sources kev,epss,debian] [--debian-release bookworm]` | Descarga y guarda localmente los catálogos de CISA KEV, FIRST EPSS y Debian Security Tracker. |
+| **Exportar BD** | `artemis export-db <paquete.tar.gz>` | Empaqueta `artemis.db` y genera un archivo `.sha256` para llevar la inteligencia a equipos sin internet. |
+| **Importar BD** | `artemis import-db <paquete.tar.gz>` | Verifica el hash `.sha256` e importa un paquete offline en la base local. |
+| **Limpiar BD** | `artemis purge [--older-than 30 \| --all]` | Elimina registros de escaneos almacenados con más de `N` días (o todos con `--all`). |
+
+---
+
+## 4. Ejemplos prácticos de uso
 
 ### A. Ejecutar escaneos (`artemis scan`)
 
