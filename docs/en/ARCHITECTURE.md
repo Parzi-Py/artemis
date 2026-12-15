@@ -94,7 +94,18 @@ Every plugin emits strongly typed records (`schema_version` included for forward
 
 ---
 
-## 6. Deliverable Architecture
+## 6. Local Operation Log
+
+Artemis maintains a **strictly local, encrypted operation log** (`~/.local/share/artemis/audit/artemis.audit.enc`, `0600` file, `0700` directory) implemented in `src/artemis/core/audit.py` (`LocalAuditLog`).
+
+- **Recorded fields:** timestamp, level, module name, debug message, and operation duration.
+- **Excluded fields:** operator identity, authorization ID, target IP/domain, findings, and scan results.
+- **Boundaries:** never transmitted over the network, never embedded in reports, and never hash-chained for attribution.
+- **Encryption key:** loaded from `ARTEMIS_AUDIT_KEY` or a local `audit.key` (`0600`), never stored in YAML configuration files.
+
+---
+
+## 7. Deliverable Architecture
 
 - **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**.
 - **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, and `vex` (OpenVEX), selectable via `--format html,sarif,json`.

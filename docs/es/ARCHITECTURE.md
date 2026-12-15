@@ -94,7 +94,18 @@ Todos los plugins emiten registros tipados (con `schema_version` para compatibil
 
 ---
 
-## 6. Arquitectura de Entregables
+## 6. Registro de Operaciones Local
+
+Artemis mantiene un registro de operaciones **estrictamente local y cifrado** (`~/.local/share/artemis/audit/artemis.audit.enc`, permisos `0600`, directorio `0700`) implementado en `src/artemis/core/audit.py` (`LocalAuditLog`).
+
+- **Qué registra:** marca de tiempo, nivel, nombre del módulo, mensaje de depuración y duración de la operación.
+- **Qué NO registra:** identidad del operador, ID de autorización, IP/dominio objetivo, hallazgos ni resultados de escaneo.
+- **Qué NO hace:** no se emite a la red, no se incluye en reportes y no se encadena con hash para atribución.
+- **Clave de cifrado:** se obtiene de `ARTEMIS_AUDIT_KEY` o de un archivo local `audit.key` (`0600`), nunca desde archivos de configuración YAML.
+
+---
+
+## 7. Arquitectura de Entregables
 
 - **Entregable principal (`html`):** Reporte HTML formal de estética ejecutiva (`report_formal.html.j2`) con títulos serif, cuerpo sans-serif tabular, navegación e insignias rectangulares sobrias, CSP estricta (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, enlaces estrictamente HTTPS, soporte de impresión PDF (`@media print`) y **Anexo opcional de Observabilidad SOC**.
 - **Entregables secundarios:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf` y `vex` (OpenVEX), seleccionables mediante `--format html,sarif,json`.
