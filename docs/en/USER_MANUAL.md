@@ -203,7 +203,26 @@ Specify one or more formats with `-f / --format`:
 
 ---
 
-## 5. Local Operation Log (`LocalAuditLog`)
+---
+
+## 5. Tool Integrations & Exact Commands
+
+Artemis integrates directly with standard Kali Linux security tools:
+
+| External Tool | How to Run via Artemis | Notes |
+| :--- | :--- | :--- |
+| **Nmap** | `artemis scan -t 10.0.0.1 --ports 22,80,443 --nmap-scripts vuln --reason`<br>or `artemis import --from nmap-xml scan.xml` | `-sV` (service versions) is **always automatic**—do not pass `-sV` to Artemis. `--os-detect` and `--scan-type syn` require `sudo $(which artemis)`. |
+| **Nuclei** | `artemis scan -t https://app.local --plugins nuclei`<br>or `artemis import --from nuclei-jsonl out.jsonl` | Excludes `intrusive,dos,fuzz` tags unless `--allow-intrusive` is passed. |
+| **testssl.sh** | `artemis scan -t https://app.local --plugins tls-adapter`<br>or `artemis import --from testssl-json tls.json` | Falls back to built-in Python `ssl` checks if `testssl.sh` is absent. |
+| **WhatWeb & wafw00f** | `artemis scan -t https://app.local --plugins web-fp` | Requires `http://` or `https://` target URLs. |
+| **OWASP ZAP** | `artemis scan -t https://app.local --proxy http://127.0.0.1:8080 -k`<br>or `artemis import --from zap-json zap.json` | Proxy routes Artemis HTTP checks through ZAP; `import` consolidates ZAP reports. |
+| **Burp Suite** | `artemis scan -t https://app.local --proxy http://127.0.0.1:8080 -k`<br>or `artemis import --from burp-xml burp.xml` | Supports Burp XML export consolidation. |
+| **Greenbone / OpenVAS** | `artemis import --from greenbone report.xml --enrich` | Normalizes OpenVAS/GVM XML into formal HTML/SARIF/DefectDojo. |
+| **DefectDojo** | `artemis scan -t https://app.local -f html,dojo -o ./reports` | Exports Generic Findings Import JSON (`*.defectdojo.json`). |
+
+---
+
+## 6. Local Operation Log (`LocalAuditLog`)
 
 `src/artemis/core/audit.py` provides a strictly local Fernet-encrypted operation log (`~/.local/share/artemis/audit/artemis.audit.enc`, `0600` file, `0700` dir) recording only `ts`, `level`, `module`, `msg`, and `dur_ms`—never operator identity, target IPs/domains, or findings.
 

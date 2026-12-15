@@ -146,18 +146,22 @@ def main(
 
 @app.command(
     epilog=(
+        "Tool Integrations (built-in):\n"
+        "  • Nmap (-sV is ALWAYS automatic—do NOT pass -sV): --ports, --top-ports, --scan-type, --udp, --os-detect, --skip-ping, --nmap-scripts, --reason\n"
+        "  • Web/TLS (require http:// or https:// in -t): web-fp (whatweb + wafw00f), tls-adapter (testssl.sh + Python SSL), http-rules, nuclei\n"
+        "  • Auth SSH: --auth-ssh user@host (Debian/Ubuntu dpkg-query backport check)\n"
+        "  • Proxy (Burp/ZAP): --proxy http://127.0.0.1:8080 -k\n\n"
         "Common Pitfalls:\n"
+        "  • Do NOT pass raw Nmap flags like -sV (Artemis runs -sV automatically).\n"
+        "  • --os-detect and --scan-type syn require root: use 'sudo $(which artemis) scan ...'\n"
         "  • -o/--output-dir is a FOLDER, not a filename! Use -n/--name for the filename:\n"
         "      Wrong: artemis scan -t 10.0.0.1 -o ./out/report.html\n"
         "      Right: artemis scan -t 10.0.0.1 -o ./out -n report\n"
-        "  • -p is --profile (NOT ports!). Use --ports for ports:\n"
-        "      Wrong: artemis scan -t 10.0.0.1 -p 80,443\n"
-        "      Right: artemis scan -t 10.0.0.1 -p standard --ports 80,443\n"
-        "  • Web/TLS plugins (http-rules, tls-adapter, nuclei, web-fp) require http:// or https:// URLs.\n\n"
+        "  • -p is --profile (NOT ports!). Use --ports for ports.\n\n"
         "Examples:\n"
         "  artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports -n local-lab\n"
+        "  sudo $(which artemis) scan -t https://lab.local --os-detect --scan-type syn --nmap-scripts vuln -o ./reports -n full --verbose --reason\n"
         "  artemis scan -t 192.168.56.10 --ports 22,80,443,8000-8100 --verbose --reason -o ./reports\n"
-        "  artemis scan -t https://lab.local --proxy http://127.0.0.1:8080 -k -o ./reports\n"
         "  artemis scan -c lab.yaml --fail-on high --json-stdout > report.json"
     )
 )
@@ -380,9 +384,14 @@ def scan(
 @app.command(
     "import",
     epilog=(
+        "Supported External Tools (--from):\n"
+        "  nmap-xml | nuclei-jsonl | testssl-json | zap-json | burp-xml | sarif | greenbone\n\n"
         "Examples:\n"
-        "  artemis import --from nmap-xml scan.xml --enrich -f html,sarif,dojo -o ./reports\n"
-        "  artemis import --from zap-json zap.json --vex verified.vex.json -f html -o ./reports"
+        "  artemis import --from nmap-xml scan.xml --enrich -f html,sarif,dojo -o ./reports -n nmap-merged\n"
+        "  artemis import --from nuclei-jsonl findings.jsonl --enrich -f html -o ./reports\n"
+        "  artemis import --from zap-json zap.json --vex verified.vex.json -f html -o ./reports\n"
+        "  artemis import --from burp-xml burp.xml -f html,dojo -o ./reports\n"
+        "  artemis import --from greenbone openvas.xml --enrich -f html -o ./reports"
     ),
 )
 def import_cmd(
