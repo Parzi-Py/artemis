@@ -6,6 +6,35 @@
 
 ---
 
+## Instalación (Kali Linux)
+
+### Opción 1: Instalación global como comando CLI (Recomendado)
+```bash
+git clone https://github.com/Parzi-Py/artemis.git
+cd artemis
+pipx install .
+artemis -h
+```
+
+### Opción 2: Entorno virtual (Desarrollo y pruebas)
+```bash
+git clone https://github.com/Parzi-Py/artemis.git
+cd artemis
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+### Inicio rápido
+```bash
+artemis plugins list
+artemis update-db
+artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
+```
+
+---
+
 ## Capacidades principales
 
 - **Arquitectura modular de plugins:** Plugins Python *drop-in* (`~/.config/artemis/plugins/`) y *entry points* estándar (`artemis.plugins`) con clasificación estricta `safe` / `intrusive`.
