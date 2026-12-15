@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from artemis import SCHEMA_VERSION, __version__
+from artemis.decision.vex import apply_openvex, write_openvex
 from artemis.intel.matcher import enrich_findings_from_db
 from artemis.intel.sync import export_db_bundle, import_db_bundle, update_intelligence_db
 from artemis.models import (
@@ -30,10 +31,15 @@ from artemis.models import (
 from artemis.network_gate import NetworkGate, ScopeGuard, ScopeViolationError, load_profile
 from artemis.plugin_manager import PluginManager
 from artemis.plugins.base import ScanContext
+from artemis.plugins.importers import SUPPORTED_IMPORT_FORMATS, import_external_report
 from artemis.reporting.console import print_summary
 from artemis.reporting.html_out import write_html
 from artemis.reporting.json_out import render_json, write_json
+from artemis.reporting.md_out import write_markdown
+from artemis.reporting.ocsf_out import write_ocsf
+from artemis.reporting.sarif_out import write_sarif
 from artemis.storage.db import ArtemisDB
+from artemis.storage.diff import compute_scan_diff
 
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "artemis"
 
@@ -79,6 +85,28 @@ def _parse_headers(raw_headers: list[str]) -> dict[str, str]:
     return parsed
 
 
+def _write_deliverables(report: ScanReport, formats_str: str, output_dir: Path) -> None:
+    fmt_list = [f.strip().lower() for f in formats_str.split(",") if f.strip()]
+    scan_id = report.report.scan_id
+    writers = {
+        "html": (f"{scan_id}.html", write_html, "HTML"),
+        "json": (f"{scan_id}.json", write_json, "JSON"),
+        "sarif": (f"{scan_id}.sarif", write_sarif, "SARIF 2.1.0"),
+        "md": (f"{scan_id}.md", write_markdown, "Markdown"),
+        "ocsf": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
+        "jsonl": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
+        "vex": (f"{scan_id}.vex.json", write_openvex, "OpenVEX"),
+    }
+    for fmt in fmt_list:
+        entry = writers.get(fmt)
+        if entry is None:
+            console.print(f"[yellow]Unknown output format: '{fmt}'[/yellow]")
+            continue
+        filename, writer_fn, label = entry
+        out_file = writer_fn(report, output_dir / filename)
+        console.print(f"[green]{label} report written:[/green] {out_file}")
+
+
 @app.callback()
 def main(
     version: bool = typer.Option(
@@ -122,6 +150,7 @@ def scan(
     title: Optional[str] = typer.Option(None, "--title", help="Custom report title."),
     tlp: Optional[str] = typer.Option(None, "--tlp", help="TLP classification: CLEAR|GREEN|AMBER|AMBER+STRICT|RED."),
     soc_annex: bool = typer.Option(False, "--soc-annex", help="Include Section 7 (SOC Observability Annex) in the HTML report."),
+    vex: Optional[Path] = typer.Option(None, "--vex", help="Apply OpenVEX document to mark confirmed non-affected findings."),
     json_stdout: bool = typer.Option(False, "--json-stdout", help="Print clean JSON report to stdout."),
     fail_on: Optional[Severity] = typer.Option(None, "--fail-on", help="Return exit code 1 if findings >= severity."),
     config_dir: Path = typer.Option(DEFAULT_CONFIG_DIR, "--config", help="Path to custom configuration directory."),
@@ -258,27 +287,120 @@ def scan(
         not_tested=not_tested,
         soc_observability=soc_entries if (soc_annex or bool(cfg.get("soc_annex", False))) else [],
     )
+    if vex is not None and vex.is_file():
+        apply_openvex(report, vex)
     db.save_scan(report)
 
     if json_stdout:
         typer.echo(render_json(report))
     else:
-        fmt_list = [f.strip().lower() for f in eff_formats.split(",") if f.strip()]
-        for fmt in fmt_list:
-            if fmt == "html":
-                out_file = write_html(report, eff_output_dir / f"{scan_id}.html")
-                console.print(f"[green]HTML report written:[/green] {out_file}")
-            elif fmt == "json":
-                out_file = write_json(report, eff_output_dir / f"{scan_id}.json")
-                console.print(f"[green]JSON report written:[/green] {out_file}")
-            else:
-                console.print(f"[yellow]Format '{fmt}' will be available in Phase 3.[/yellow]")
+        _write_deliverables(report, eff_formats, eff_output_dir)
         print_summary(report, console=console)
 
     if fail_on is not None:
         highest = report.highest_severity()
         if highest is not None and SEVERITY_ORDER[highest] <= SEVERITY_ORDER[fail_on]:
             raise typer.Exit(code=1)
+
+
+@app.command("import")
+def import_cmd(
+    input_file: Path = typer.Argument(..., help="External scanner report file to import."),
+    source_format: str = typer.Option(..., "--from", help=f"Source format: {' | '.join(SUPPORTED_IMPORT_FORMATS)}."),
+    formats: str = typer.Option("html", "-f", "--format", help="Output formats (comma-separated): html,json,sarif,md,ocsf,vex."),
+    output_dir: Path = typer.Option(Path("./artemis-reports"), "-o", "--output-dir", help="Directory for generated deliverables."),
+    enrich: bool = typer.Option(False, "--enrich", help="Correlate imported findings with local intel DB (KEV/EPSS/SSVC)."),
+    vex: Optional[Path] = typer.Option(None, "--vex", help="Apply OpenVEX document to mark confirmed non-affected findings."),
+    title: str = typer.Option("Imported Vulnerability Assessment Report", "--title", help="Custom report title."),
+) -> None:
+    """Import external scanner reports into Artemis and generate deliverables."""
+    if not input_file.is_file():
+        console.print(f"[red]Input file not found: {input_file}[/red]")
+        raise typer.Exit(code=2)
+    try:
+        assets, findings = import_external_report(source_format, input_file)
+    except Exception as exc:
+        console.print(f"[red]Import failed: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+    db = ArtemisDB()
+    if enrich:
+        findings = enrich_findings_from_db(db, findings)
+
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    scan_id = f"ART-IMP-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+    report = ScanReport(
+        report=ReportMeta(
+            title=title,
+            scan_id=scan_id,
+            profile=f"import:{source_format}",
+            started_utc=now,
+            finished_utc=now,
+            dataset_versions=db.get_provenance() if enrich else {},
+            headline=f"Imported {len(findings)} finding(s) across {len(assets)} asset(s) from {source_format}.",
+        ),
+        scope=ScopeInfo(authorized=[a.address for a in assets]),
+        assets=assets,
+        findings=findings,
+    )
+    if vex is not None and vex.is_file():
+        apply_openvex(report, vex)
+    db.save_scan(report)
+    _write_deliverables(report, formats, output_dir)
+    print_summary(report, console=console)
+
+
+@app.command()
+def diff(
+    baseline: str = typer.Argument(..., help="Baseline scan ID (in DB) or JSON report file path."),
+    current: str = typer.Argument(..., help="Current scan ID (in DB) or JSON report file path."),
+    output_format: str = typer.Option("console", "-f", "--format", help="Output format: console | json | md."),
+    output: Optional[Path] = typer.Option(None, "-o", "--output", help="Write diff output to a file."),
+) -> None:
+    """Compare two scans using stable finding hashes (new, persistent, remediated)."""
+    db = ArtemisDB()
+
+    def _load(ref: str) -> ScanReport:
+        p = Path(ref)
+        if p.is_file():
+            return ScanReport.model_validate_json(p.read_text(encoding="utf-8"))
+        loaded = db.load_scan(ref)
+        if loaded is None:
+            raise FileNotFoundError(f"Scan '{ref}' not found as file or in local DB.")
+        return loaded
+
+    try:
+        base_rep = _load(baseline)
+        curr_rep = _load(current)
+    except Exception as exc:
+        console.print(f"[red]Diff error: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+    result = compute_scan_diff(base_rep, curr_rep)
+    fmt = output_format.strip().lower()
+    if fmt == "json":
+        text = result.model_dump_json(indent=2)
+        if output:
+            output.write_text(text, encoding="utf-8")
+        else:
+            typer.echo(text)
+        return
+    if fmt == "md":
+        lines = [
+            f"# Scan Diff: {result.baseline_id} -> {result.current_id}",
+            f"- **New:** {len(result.new)}",
+            f"- **Persistent:** {len(result.persistent)}",
+            f"- **Remediated:** {len(result.remediated)}",
+        ]
+        text = "\n".join(lines) + "\n"
+        if output:
+            output.write_text(text, encoding="utf-8")
+        else:
+            typer.echo(text)
+        return
+
+    console.print(f"\n[bold]Scan Diff:[/bold] {result.baseline_id} -> {result.current_id}")
+    console.print(f"[red]New:[/red] {len(result.new)} | [yellow]Persistent:[/yellow] {len(result.persistent)} | [green]Remediated:[/green] {len(result.remediated)}")
 
 
 @app.command("update-db")
