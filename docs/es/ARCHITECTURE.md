@@ -105,8 +105,8 @@ Artemis mantiene un registro de operaciones **estrictamente local y cifrado** (`
 
 ## 7. Arquitectura de Entregables
 
-- **Entregable principal (`html`):** Reporte HTML formal de estética ejecutiva (`report_formal.html.j2`) con títulos serif, cuerpo sans-serif tabular, navegación e insignias rectangulares sobrias, CSP estricta (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, enlaces estrictamente HTTPS, soporte de impresión PDF (`@media print`) y **Anexo opcional de Observabilidad SOC**.
-- **Entregables secundarios:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf` y `vex` (OpenVEX), seleccionables mediante `--format html,sarif,json`.
+- **Entregable principal (`html`):** Reporte HTML formal de estética ejecutiva (`report_formal.html.j2`) con títulos serif, cuerpo sans-serif tabular, navegación e insignias rectangulares sobrias, CSP estricta (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, enlaces estrictamente HTTPS, soporte de impresión PDF (`@media print`) y **Anexo opcional de Observabilidad SOC**. También incluye plantilla formal para comparativas `diff` (`diff_formal.html.j2`).
+- **Entregables secundarios:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX) y `dojo` (DefectDojo Generic Findings JSON), seleccionables mediante `--format html,sarif,dojo`.
 
 ---
 

@@ -105,8 +105,8 @@ Artemis maintains a **strictly local, encrypted operation log** (`~/.local/share
 
 ## 7. Deliverable Architecture
 
-- **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**.
-- **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, and `vex` (OpenVEX), selectable via `--format html,sarif,json`.
+- **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**. Also includes a formal HTML comparison report (`diff_formal.html.j2`) for `artemis diff`.
+- **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX), and `dojo` (DefectDojo Generic Findings JSON), selectable via `--format html,sarif,dojo`.
 
 ---
 

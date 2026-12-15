@@ -7,145 +7,177 @@
 ## 1. Requisitos e Instalación (Kali Linux)
 
 ### Requisitos
-- **Sistema operativo:** Kali Linux (o cualquier distribución Linux basada en Debian/Ubuntu).
+- **Sistema operativo:** Kali Linux (o cualquier distribución basada en Debian/Ubuntu).
 - **Python:** 3.11 o superior.
-- **Herramientas externas recomendadas (opcionales; detectadas automáticamente por los plugins):**
-  - `nmap`, `nuclei`, `testssl.sh` (o `sslyze`), `whatweb`, `wafw00f`.
-  - Si falta alguna herramienta externa, Artemis registra ese control como `NOT_TESTED` en lugar de fallar.
+- **Plugins integrados y binarios opcionales:**
+  - `passive-ct` (Python puro), `http-rules` (Python puro), `tls-adapter` (usa `testssl.sh`/`testssl` si está instalado, y si no, usa un fallback nativo con el módulo `ssl` de Python).
+  - `nmap-discovery` (`nmap`), `web-fp` (`whatweb`, `wafw00f`), `nuclei` (`nuclei`), `auth-ssh` (`ssh`).
+  - Si falta algún binario opcional, Artemis registra el control como `NOT_TESTED` sin detener el escaneo.
 
-### Instalación (una vez construida la Fase 1)
+### Instalación
 ```bash
+git clone https://github.com/Parzi-Py/artemis.git
+cd artemis
+
+# Instalación global como comando CLI (recomendado)
 pipx install .
 artemis -h
+
+# O entorno virtual para desarrollo y pruebas
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
 ```
 
 ### Variables de entorno opcionales
 ```bash
 export ARTEMIS_NVD_API_KEY="tu-api-key-de-nvd"
-```
-> Nunca guardes claves de API en archivos de configuración planos ni las pases como argumentos en la línea de comandos.
-
----
-
-## 2. Inicio Rápido
-
-1. **Consultar la ayuda principal (CLI en inglés por defecto):**
-   ```bash
-   artemis -h
-   ```
-2. **Verificar plugins descubiertos y disponibilidad de binarios:**
-   ```bash
-   artemis plugins list
-   artemis plugins validate
-   ```
-3. **Sincronizar la base de inteligencia local (Fase 2+):**
-   ```bash
-   artemis update-db
-   ```
-4. **Ejecutar tu primer análisis (genera el reporte HTML formal por defecto):**
-   ```bash
-   artemis scan -t 192.168.56.10 -p standard -o ./reports
-   ```
-
----
-
-## 3. Control de Alcance y Perfiles de Cadencia
-
-Artemis aplica una compuerta única (**NetworkGate**) en cada conexión saliente:
-- Solo se comunica con objetivos explícitamente autorizados (`-t` / `-T`).
-- Los objetivos excluidos (`-x`) se bloquean siempre, incluso si un registro DNS o una redirección HTTP apunta hacia ellos.
-
-### Perfiles disponibles (`-p / --profile`)
-| Perfil | Comportamiento | Uso recomendado |
-| :--- | :--- | :--- |
-| `passive` | Cero paquetes hacia el objetivo (solo OSINT, `crt.sh` y DNS pasivo). | Descubrimiento externo inicial sin tocar la infraestructura objetivo. |
-| `low-rate` | Concurrencia mínima, límite estricto de peticiones por segundo y pausas entre fases. | Redes de producción sensibles o comparativas de línea base con el SOC. |
-| `standard` | Concurrencia equilibrada y *timeouts* estrictos. | Evaluaciones de vulnerabilidades autorizadas habituales. |
-
-Puedes personalizar perfiles creando archivos en `~/.config/artemis/profiles/<nombre>.yaml`.
-
----
-
-## 4. Entregables y Formatos de Salida
-
-### Entregable principal: Reporte HTML Formal (`--format html`)
-Por defecto, `artemis scan` genera un **reporte HTML formal autocontenido** (`report_formal.html.j2`):
-- **100 % offline y sin JavaScript:** Protegido por una política CSP estricta (`default-src 'none'`).
-- **Secciones ejecutivas y técnicas:** Cabecera TLP, tarjetas de resumen ejecutivo, alcance y exclusiones, inventario de activos, tabla priorizada + fichas de hallazgos con evidencia redactada, sección explícita de controles `NOT_TESTED`, trazabilidad y **Anexo opcional de Observabilidad SOC** (`--soc-annex`).
-- **Exportar a PDF:** Abre el archivo HTML en cualquier navegador y selecciona **Imprimir → Guardar como PDF** (incluye estilos claros optimizados para impresión).
-
-### Múltiples formatos en una sola ejecución
-Combina los formatos que necesites con `-f / --format`:
-```bash
-artemis scan -t https://lab.local -f html,sarif,json,md -o ./reports
-```
-Para pipelines de CI/CD, usa `--json-stdout` y `--fail-on`:
-```bash
-artemis scan -t 10.10.0.5 --json-stdout --fail-on high > report.json
+export ARTEMIS_AUDIT_KEY="tu-clave-fernet-base64"
 ```
 
 ---
 
-## 5. Cómo Añadir Plugins y Módulos Externos
+## 2. Perfiles disponibles (`-p / --profile`)
 
-Artemis ofrece cuatro mecanismos sencillos para ampliar su cobertura sin tocar el núcleo:
+Artemis incluye seis perfiles YAML en `src/artemis/profiles/` (puedes sobrescribirlos o crear propios en `~/.config/artemis/profiles/<nombre>.yaml`):
 
-1. **Plugins Python *drop-in*:**
-   Copia cualquier archivo `.py` que implemente `PluginBase` en `~/.config/artemis/plugins/`. Valídalo con `artemis plugins validate`.
-2. **Plugins Python empaquetados (`entry_points`):**
-   Instala paquetes de plugins de terceros en el entorno de Artemis:
-   ```bash
-   pipx inject artemis artemis-plugin-ejemplo
-   ```
-3. **Plantillas y scripts compatibles (sin escribir Python):**
-   - **Plantillas YAML de Nuclei:** Coloca tus `.yaml` personalizados en `~/.config/artemis/nuclei-templates/`.
-   - **Scripts NSE de Nmap:** Coloca scripts `.nse` seguros en `~/.config/artemis/nse/` o indícalos con `--nmap-scripts`.
-   - **Reglas YAML de configuración propia:** Añade archivos `.yaml` en `~/.config/artemis/rules/`.
-4. **Importar reportes de otras herramientas:**
-   Consolida resultados externos en el reporte HTML formal de Artemis:
-   ```bash
-   artemis import --from nmap-xml scan.xml --enrich -f html,sarif -o ./reports
-   artemis import --from zap-json zap_report.json -f html -o ./reports
-   ```
-
-> **Compuerta de seguridad:** Los plugins marcados como `intrusive` se omiten por defecto y solo se ejecutan si pasas explícitamente `--allow-intrusive`.
+| Perfil | Comportamiento y propósito |
+| :--- | :--- |
+| `passive` | Cero paquetes activos hacia el objetivo (`-T0`, 0.5 req/s). Solo descubrimiento pasivo (`crt.sh`/DNS) e importación. |
+| `low-rate` | Sondeo activo de baja frecuencia (`-T2`, 2 req/s, 10s de pausa entre fases). Ideal para redes sensibles. |
+| `standard` | Cadencia equilibrada por defecto (`-T3`, 10 req/s, 8 hilos) para evaluaciones habituales. |
+| `stealth-low` | Perfil de baja intensidad (`stealth-low.yaml`). |
+| `stealth-mid` | Perfil de intensidad media (`stealth-mid.yaml`). |
+| `stealth-high` | Perfil de alta restricción (`stealth-high.yaml`). |
 
 ---
 
-## 6. Re-Test (`diff`), Falsos Positivos (`VEX`) y Modo Offline
+## 3. Ejemplos prácticos de uso
 
-### Comparación entre escaneos (`diff`)
-Compara un escaneo inicial frente a un re-test posterior usando hashes estables:
+### A. Ejecutar escaneos (`artemis scan`)
+
+**1. Escaneo estándar web y de puertos (genera HTML formal + JSON):**
 ```bash
-artemis diff scan_2026_01 scan_2026_02 -f html -o ./diff-report.html
+artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
 ```
 
-### Gestión de falsos positivos confirmados (OpenVEX)
-Pasa un documento OpenVEX (`--vex verified.vex.json`) en `scan` o `import` para marcar hallazgos confirmados como no afectados (`not_affected`) manteniendo la trazabilidad completa.
-
-### Operación en entornos sin internet (Offline)
-En un equipo con conexión:
+**2. Dirigir el escaneo a puertos específicos con `--verbose` y `--reason`:**
 ```bash
+artemis scan -t 192.168.56.10 --ports 22,80,443,8000-8100 --verbose --reason -o ./reports
+```
+
+**3. Escanear los 1000 puertos principales con SYN scan (`sudo`) y sin ping (`-Pn`):**
+```bash
+sudo .venv/bin/artemis scan -t 10.10.0.5 --top-ports 1000 --scan-type syn --skip-ping -o ./reports
+```
+
+**4. Pasar tráfico HTTP por Burp Suite / OWASP ZAP y aceptar certificados autofirmados (`-k`):**
+```bash
+artemis scan -t https://lab.local --proxy http://127.0.0.1:8080 -k -H "Authorization: Bearer token-prueba" -o ./reports
+```
+
+**5. Auditoría autenticada de paquetes Debian/Ubuntu por SSH:**
+```bash
+artemis scan -t 192.168.56.10 --auth-ssh kali@192.168.56.10 --plugins auth-ssh -o ./reports
+```
+
+**6. Usar un archivo de configuración YAML reutilizable (`-c / --scan-config`):**
+Crea `lab.yaml`:
+```yaml
+targets:
+  - https://lab.local
+exclude:
+  - 10.0.0.99
+profile: low-rate
+ports: "80,443,8443"
+verbose: true
+reason: true
+format: html,sarif,dojo
+output_dir: ./reports
+```
+Ejecútalo:
+```bash
+artemis scan -c lab.yaml
+```
+
+**7. Integración en CI/CD (JSON limpio por `stdout` y código de salida 1 si hay hallazgos altos/críticos):**
+```bash
+artemis scan -t https://staging.local --json-stdout --fail-on high > report.json
+```
+
+---
+
+### B. Importar reportes externos (`artemis import`)
+
+Unifica reportes de `nmap-xml`, `nuclei-jsonl`, `testssl-json`, `zap-json`, `burp-xml`, `sarif` o `greenbone`:
+```bash
+artemis import --from nmap-xml scan.xml --enrich -f html,sarif,dojo -o ./reports
+artemis import --from zap-json zap_report.json --vex verified.vex.json -f html -o ./reports
+```
+
+---
+
+### C. Comparar dos escaneos (`artemis diff`)
+
+Compara un escaneo inicial contra un re-test posterior usando la ruta al `.json` o el `scan_id` guardado en la base local:
+```bash
+# Resumen en terminal
+artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.json
+
+# Reporte HTML formal comparativo
+artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.json -f html -o ./diff.html
+```
+
+---
+
+### D. Gestionar plugins y extensiones (`artemis plugins`)
+
+```bash
+artemis plugins list
+artemis plugins info nmap-discovery
+artemis plugins validate
+```
+
+Carpetas de extensión en `~/.config/artemis/`:
+- `plugins/*.py` — Plugins Python propios que hereden de `PluginBase`.
+- `rules/*.yaml` — Reglas YAML declarativas de configuración HTTP.
+- `nuclei-templates/*.yaml` — Plantillas YAML personalizadas de Nuclei.
+- `profiles/*.yaml` — Perfiles YAML personalizados.
+
+---
+
+### E. Base de inteligencia y mantenimiento (`update-db`, `export-db`, `import-db`, `purge`)
+
+```bash
+# Sincronizar CISA KEV, FIRST EPSS y Debian Security Tracker
 artemis update-db
-artemis export-db artemis-intel-bundle.tar.gz
-```
-En el equipo Kali aislado:
-```bash
-artemis import-db artemis-intel-bundle.tar.gz
-```
+artemis update-db --sources kev,epss
 
-### Retención y limpieza de datos
-Elimina escaneos y registros locales con más de 30 días:
-```bash
+# Transferencia a equipos sin internet (con verificación SHA-256)
+artemis export-db artemis-intel.tar.gz
+artemis import-db artemis-intel.tar.gz
+
+# Limpiar escaneos antiguos de la base de datos local
 artemis purge --older-than 30
+artemis purge --all
 ```
 
 ---
 
-## 7. Cómo Interpretar los Indicadores del Reporte
+## 4. Entregables y formatos de salida
 
-- **Severidad (`CVSS`) vs. Confianza (`HIGH` / `MEDIUM` / `LOW`):** Artemis nunca rebaja silenciosamente la severidad si la confianza es baja. Un hallazgo `CRITICAL` con confianza `LOW` (por ejemplo, inferido solo por banner sin confirmar *backports* de Debian) se marca como **`Verify`** para validación manual.
-- **`KEV`:** Vulnerabilidad incluida en el catálogo CISA KEV (explotación activa confirmada en el mundo real).
-- **`EPSS`:** Probabilidad de explotación en los próximos 30 días (destacada cuando es ≥ 10 %).
-- **`SSVC`:** Prioridad explícita de remediación (`Act`, `Attend`, `Track*`, `Track`).
-- **`NOT_TESTED`:** Controles que no pudieron ejecutarse (timeout, herramienta faltante o falta de credenciales). Nunca debe interpretarse como "sin vulnerabilidades".
+Indica uno o varios formatos con `-f / --format`:
+- `html` *(por defecto)*: Reporte HTML formal autocontenido (`report_formal.html.j2`, CSP estricta, `autoescape=True`, listo para imprimir a PDF).
+- `json`: Reporte completo `ScanReport` en JSON.
+- `sarif`: Estándar SARIF 2.1.0 para GitHub/GitLab CI.
+- `md`: Resumen en Markdown.
+- `ocsf` / `jsonl`: Eventos OCSF *Vulnerability Finding* (clase 2002) para ingesta en SIEMs.
+- `vex`: Documento OpenVEX v0.2.0.
+- `dojo`: Formato JSON *Generic Findings Import* para DefectDojo.
+
+---
+
+## 5. Registro de operaciones local (`LocalAuditLog`)
+
+`src/artemis/core/audit.py` mantiene un registro operativo estrictamente local y cifrado con Fernet (`~/.local/share/artemis/audit/artemis.audit.enc`, archivo `0600`, directorio `0700`) que solo guarda `ts`, `level`, `module`, `msg` y `dur_ms`, sin identidad del operador, IPs objetivo ni hallazgos.

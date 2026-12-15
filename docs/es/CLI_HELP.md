@@ -1,128 +1,130 @@
-# Artemis — Especificación del Comando `-h` / `--help`
+# Artemis — Referencia de Comandos y Opciones (`-h` / `--help`)
 
 > *English version: [../en/CLI_HELP.md](../en/CLI_HELP.md)*
 
-Por diseño, la interfaz de línea de comandos de **Artemis** está en **inglés por defecto** (comandos, opciones y textos de ayuda `-h` / `--help`). A continuación se documenta la salida exacta de `-h` junto con la explicación en español de cada subcomando.
+Los comandos y banderas de la CLI se escriben en **inglés** en la terminal. Esta guía explica en **español** qué hace exactamente cada comando y cada opción implementada en `src/artemis/cli.py`.
 
 ---
 
-## 1. Comando raíz (`artemis -h`)
+## 1. Comando raíz (`artemis`)
 
 ```text
-Usage: artemis [OPTIONS] COMMAND [ARGS]...
-
-  Artemis — Modular vulnerability assessment & consolidation platform for Kali Linux.
-
-Options:
-  -v, --version       Show Artemis version and schema version, then exit.
-  -q, --quiet         Suppress console banners and non-essential output.
-  --config PATH       Path to custom configuration directory [default: ~/.config/artemis].
-  -h, --help          Show this message and exit.
-
-Commands:
-  scan        Run a vulnerability assessment against authorized targets.
-  import      Import external scanner reports into Artemis and generate deliverables.
-  diff        Compare two scans to identify new, persistent, and remediated findings.
-  plugins     List, inspect, or validate built-in and external plugins.
-  update-db   Synchronize local vulnerability intelligence databases.
-  export-db   Export local intelligence database bundle with SHA-256 manifest.
-  import-db   Import an offline intelligence database bundle after verifying hash.
-  purge       Securely remove stored scan artifacts older than retention policy.
-
-Exit Codes:
-  0  Completed with no findings exceeding --fail-on threshold.
-  1  Completed with findings meeting or exceeding --fail-on threshold.
-  2  Configuration, scope, or runtime error.
+Uso: artemis [OPCIONES] COMANDO [ARGUMENTOS]...
 ```
 
-### Resumen de subcomandos en español
-- **`scan`**: Ejecuta un análisis de vulnerabilidades sobre los objetivos autorizados y genera los entregables (HTML formal por defecto).
-- **`import`**: Importa resultados de herramientas externas (Nmap, Nuclei, testssl, ZAP, Burp, SARIF, Greenbone) y los unifica en el reporte de Artemis.
-- **`diff`**: Compara dos escaneos por hash estable para mostrar hallazgos nuevos, persistentes y remediados.
-- **`plugins`**: Lista, inspecciona y valida plugins internos, paquetes *entry-point* y archivos locales *drop-in*.
-- **`update-db` / `export-db` / `import-db`**: Sincroniza la inteligencia local (Debian/Ubuntu, NVD, OSV, KEV, EPSS) y permite moverla a entornos offline verificando su hash SHA-256.
-- **`purge`**: Elimina de forma segura artefactos de escaneos antiguos según la política de retención.
+- **`-v, --version`**: Muestra la versión de Artemis y del esquema de datos, y termina.
+- **`-h, --help`**: Muestra la ayuda en pantalla.
+
+### Comandos principales
+| Comando | Qué hace |
+| :--- | :--- |
+| `scan` | Ejecuta un análisis de vulnerabilidades sobre objetivos autorizados, correlaciona con la base de inteligencia local y genera los reportes. |
+| `import` | Importa reportes de herramientas externas (Nmap, Nuclei, testssl, ZAP, Burp, SARIF, Greenbone) y los unifica en los formatos de Artemis. |
+| `diff` | Compara dos escaneos mediante hashes estables para identificar hallazgos **nuevos**, **persistentes** y **remediados**. |
+| `plugins` | Lista, inspecciona o valida plugins integrados, paquetes instalados y archivos locales en `~/.config/artemis/`. |
+| `update-db` | Descarga y actualiza localmente las bases de inteligencia (CISA KEV, FIRST EPSS y Debian Security Tracker). |
+| `export-db` | Empaqueta la base de datos local en `.tar.gz` junto con un archivo `.sha256` para llevarla a entornos sin internet. |
+| `import-db` | Verifica la integridad SHA-256 de un paquete exportado y lo importa en el equipo local. |
+| `purge` | Elimina de la base de datos local los escaneos antiguos según la política de retención. |
+
+### Códigos de salida (para scripts y CI/CD)
+- **`0`**: Finalizó correctamente sin hallazgos que superen `--fail-on`.
+- **`1`**: Finalizó con hallazgos iguales o superiores al umbral `--fail-on`.
+- **`2`**: Error de configuración, alcance inválido o fallo en tiempo de ejecución.
 
 ---
 
-## 2. Opciones de los subcomandos principales
+## 2. `artemis scan` — Ejecutar análisis de vulnerabilidades
 
-### `artemis scan -h`
-```text
-Usage: artemis scan [OPTIONS]
+Realiza el descubrimiento y análisis usando los plugins seleccionados, aplica el control de alcance (`ScopeGuard`) y límites de velocidad (`RateLimiter`), cruza los resultados con la base local (`cve_cache`, KEV, EPSS, SSVC), guarda el historial en SQLite y genera los entregables.
 
-  Run a vulnerability assessment against authorized targets.
+### Alcance y archivo de configuración
+- **`-c, --scan-config RUTA`**: Carga opciones reutilizables desde un archivo YAML (cualquier bandera pasada en la terminal sobrescribe al archivo).
+- **`-t, --target OBJETIVO`**: IP, rango CIDR, dominio o URL objetivo (se puede repetir varias veces).
+- **`-T, --targets-file RUTA`**: Archivo de texto con un objetivo por línea (las líneas con `#` se ignoran).
+- **`-x, --exclude OBJETIVO`**: IP, rango CIDR o host que debe excluirse siempre (se puede repetir).
+- **`--window TEXTO`**: Etiqueta de la ventana de tiempo autorizada que aparecerá en el reporte.
 
-Target & Scope Options:
-  -t, --target TEXT          Target IP, CIDR, hostname, or URL (repeatable).
-  -T, --targets-file PATH    File containing authorized targets (one per line).
-  -x, --exclude TEXT         Target IP, CIDR, or host to exclude (repeatable).
-  --window TEXT              Authorized assessment window label for the report.
+### Selección de perfil y plugins
+- **`-p, --profile NOMBRE`**: Perfil operativo a utilizar: `passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid` o `stealth-high` *(por defecto: `standard`)*.
+- **`--plugins LISTA`**: Lista separada por comas de los plugins a ejecutar (ej. `nmap-discovery,http-rules`).
+- **`--exclude-plugins LISTA`**: Lista separada por comas de plugins a omitir (ej. `passive-ct`).
+- **`--allow-intrusive`**: Permite ejecutar plugins clasificados como `intrusive` *(por defecto desactivado)*.
 
-Execution & Profile Options:
-  -p, --profile TEXT         Cadence profile: passive | low-rate | standard [default: standard].
-  --plugins TEXT             Comma-separated list of plugins to run [default: all safe].
-  --allow-intrusive          Explicitly allow plugins marked as 'intrusive' [default: False].
-  --nmap-scripts TEXT        Safe NSE scripts or categories to pass to nmap_adapter.
-  --auth-ssh TEXT            Enable authenticated mode via SSH (user@host or SSH config alias).
+### Puertos, Nmap, diagnóstico y modo autenticado
+- **`--ports LISTA`**: Puertos o rangos específicos para Nmap (ej. `22,80,443,8000-8100`).
+- **`--top-ports NÚMERO`**: Cantidad de puertos más comunes a escanear si no se usa `--ports` *(por defecto: `100`)*.
+- **`--scan-type TIPO`**: Tipo de escaneo TCP en Nmap: `connect` (`-sT`, sin root) o `syn` (`-sS`, requiere `sudo`/root) *(por defecto: `connect`)*.
+- **`--udp`**: Activa el descubrimiento de puertos UDP en Nmap (`-sU`).
+- **`--os-detect`**: Activa la detección de sistema operativo en Nmap (`-O`).
+- **`--skip-ping`**: Trata todos los hosts como activos sin hacer ping previo (`-Pn`).
+- **`--verbose`**: Muestra en tiempo real el avance de cada plugin, pasa `-v` a Nmap y muestra la tabla de controles no evaluados en consola.
+- **`--reason`**: Muestra el motivo del estado de cada puerto en Nmap (`--reason`), el tipo de evidencia en la tabla resumen y los motivos de controles omitidos.
+- **`--nmap-scripts SCRIPTS`**: Scripts NSE seguros o categorías a ejecutar dentro de `nmap-discovery`.
+- **`--auth-ssh USUARIO@HOST`**: Activa el inventario autenticado por SSH para revisar paquetes Debian/Ubuntu instalados (`dpkg-query`) y sus *backports*.
 
-Deliverable & CI Options:
-  -f, --format TEXT          Output formats (comma-separated): html,json,jsonl,sarif,md,ocsf,vex
-                             [default: html].
-  -o, --output-dir PATH      Directory for generated deliverables [default: ./artemis-reports].
-  --title TEXT               Custom report title [default: Vulnerability Assessment Report].
-  --tlp TEXT                 TLP classification: CLEAR|GREEN|AMBER|AMBER+STRICT|RED [default: AMBER].
-  --soc-annex                Include Section 7 (SOC Observability Annex) in the HTML report.
-  --json-stdout              Print clean JSON report to stdout (disables console formatting).
-  --fail-on TEXT             Return exit code 1 if findings >= severity (critical|high|medium|low).
-  -h, --help                 Show this message and exit.
-```
+### Ajustes de red y HTTP (sobrescriben el perfil)
+- **`--timeout SEGUNDOS`**: Sobrescribe el tiempo máximo de espera HTTP del perfil.
+- **`--concurrency NÚMERO`**: Sobrescribe el número máximo de peticiones simultáneas.
+- **`--rps NÚMERO`**: Sobrescribe el límite de peticiones por segundo.
+- **`--user-agent TEXTO`**: Define un `User-Agent` HTTP personalizado.
+- **`-H, --header TEXTO`**: Añade una cabecera HTTP personalizada `'Nombre: Valor'` (repetible).
+- **`--proxy URL`**: Enruta el tráfico HTTP a través de un proxy (ej. `http://127.0.0.1:8080` para Burp Suite u OWASP ZAP).
+- **`-k, --insecure`**: Acepta certificados TLS autofirmados o inválidos en comprobaciones HTTP.
+- **`--no-dns-resolve`**: Omite la revalidación DNS en `ScopeGuard`.
 
-### `artemis import -h`
-```text
-Usage: artemis import [OPTIONS] INPUT_FILE
+### Entregables, filtrado y CI/CD
+- **`--min-severity NIVEL`**: Oculta hallazgos por debajo de la severidad indicada (`critical`, `high`, `medium`, `low`, `info`).
+- **`-f, --format FORMATOS`**: Formatos de salida separados por comas: `html`, `json`, `sarif`, `md`, `ocsf`, `jsonl`, `vex`, `dojo` *(por defecto: `html`)*.
+- **`-o, --output-dir CARPETA`**: Carpeta donde se guardan los archivos generados *(por defecto: `./artemis-reports`)*.
+- **`--title TEXTO`**: Título personalizado para el reporte.
+- **`--tlp NIVEL`**: Clasificación TLP: `CLEAR`, `GREEN`, `AMBER`, `AMBER+STRICT` o `RED` *(por defecto: `AMBER`)*.
+- **`--soc-annex`**: Incluye la Sección 7 (Anexo de Observabilidad SOC) en el reporte HTML y en SARIF.
+- **`--vex RUTA`**: Aplica un archivo OpenVEX para marcar falsos positivos confirmados como `not_affected`.
+- **`--json-stdout`**: Imprime únicamente el JSON limpio por salida estándar (ideal para scripts).
+- **`--fail-on NIVEL`**: Devuelve código de salida `1` si hay hallazgos iguales o mayores a ese nivel.
+- **`--config RUTA`**: Directorio de configuración personalizado *(por defecto: `~/.config/artemis`)*.
 
-  Import external scanner reports into Artemis and generate deliverables.
+---
 
-Options:
-  --from TEXT                Source format: nmap-xml | nuclei-jsonl | testssl-json |
-                             zap-json | burp-xml | sarif | greenbone  [required].
-  -f, --format TEXT          Output formats [default: html].
-  -o, --output-dir PATH      Directory for generated deliverables [default: ./artemis-reports].
-  --enrich                   Correlate imported findings with local intel DB (Debian/NVD/KEV/EPSS).
-  --vex PATH                 Apply OpenVEX document to mark confirmed non-affected findings.
-  -h, --help                 Show this message and exit.
-```
+## 3. `artemis import` — Importar reportes externos
 
-### `artemis diff -h`
-```text
-Usage: artemis diff [OPTIONS] BASELINE_SCAN CURRENT_SCAN
+Lee reportes de otras herramientas, los convierte al modelo normalizado de Artemis, opcionalmente los enriquece con inteligencia local y genera un entregable unificado.
 
-  Compare two scans using stable finding hashes (new, persistent, remediated).
+- **`INPUT_FILE`**: Ruta al archivo de entrada.
+- **`--from FORMATO`** *(obligatorio)*: Formato de origen: `nmap-xml`, `nuclei-jsonl`, `testssl-json`, `zap-json`, `burp-xml`, `sarif` o `greenbone`.
+- **`-f, --format FORMATOS`**: Formatos de salida (`html`, `json`, `sarif`, `md`, `ocsf`, `vex`, `dojo`) *(por defecto: `html`)*.
+- **`-o, --output-dir CARPETA`**: Carpeta de salida *(por defecto: `./artemis-reports`)*.
+- **`--enrich`**: Cruza los activos y CVEs importados con la base local (`cve_cache`, KEV, EPSS y SSVC).
+- **`--vex RUTA`**: Aplica un documento OpenVEX.
+- **`--title TEXTO`**: Título personalizado del reporte.
 
-Options:
-  -f, --format TEXT          Output format: console | html | json | md [default: console].
-  -o, --output PATH          Write diff output to a file.
-  -h, --help                 Show this message and exit.
-```
+---
 
-### `artemis plugins -h`
-```text
-Usage: artemis plugins [OPTIONS] ACTION
+## 4. `artemis diff` — Comparar dos escaneos (Re-Test)
 
-  Manage built-in, entry-point, and drop-in plugins.
+Compara un escaneo base contra uno posterior (por ID guardado en la BD o por ruta a archivo `.json`) usando el hash estable de cada hallazgo.
 
-Actions:
-  list       List all discovered plugins, safety level, and external binary status.
-  info NAME  Show metadata, required binaries, and configuration schema for a plugin.
-  validate   Validate all local plugins, YAML rules, and Nuclei/NSE drop-in directories.
+- **`BASELINE`**: ID del escaneo inicial o ruta a su archivo `.json`.
+- **`CURRENT`**: ID del escaneo actual o ruta a su archivo `.json`.
+- **`-f, --format FORMATO`**: Formato de salida: `console`, `html`, `json` o `md` *(por defecto: `console`)*.
+- **`-o, --output RUTA`**: Ruta exacta del archivo de salida (ej. `./comparativa.html`).
 
-Options:
-  -h, --help Show this message and exit.
-```
+---
 
-### `artemis update-db -h` / `export-db -h` / `import-db -h` / `purge -h`
-- **`update-db`**: `--sources TEXT` (fuentes a actualizar), `--force` (descarga completa).
-- **`export-db OUTPUT_BUNDLE`**: Exporta el paquete de inteligencia local + manifiesto SHA-256.
-- **`import-db INPUT_BUNDLE`**: Verifica el hash SHA-256 e importa la base en entornos sin internet.
-- **`purge`**: `--older-than DAYS` (por defecto 30 días) o `--all` para borrar todos los escaneos almacenados.
+## 5. `artemis plugins` — Gestión de plugins
+
+Administra los plugins integrados, los paquetes externos y los módulos locales en `~/.config/artemis/`.
+
+- **`artemis plugins list [--config RUTA]`**: Muestra todos los plugins detectados, su categoría, si son `safe` o `intrusive`, su origen y si sus binarios externos están instalados.
+- **`artemis plugins info NOMBRE [--config RUTA]`**: Muestra versión, descripción y binarios requeridos de un plugin concreto.
+- **`artemis plugins validate [--config RUTA]`**: Comprueba que los plugins Python locales y reglas YAML no tengan errores de sintaxis.
+
+---
+
+## 6. Inteligencia local y mantenimiento
+
+- **`artemis update-db [--sources kev,epss,debian] [--debian-release bookworm]`**: Descarga y guarda localmente los catálogos de **CISA KEV**, **FIRST EPSS** y **Debian Security Tracker**.
+- **`artemis export-db ARCHIVO.tar.gz`**: Exporta la base de datos local junto con su manifiesto `.sha256` para llevarla a un equipo sin internet.
+- **`artemis import-db ARCHIVO.tar.gz`**: Verifica el hash `.sha256` e importa el paquete de inteligencia en el equipo local.
+- **`artemis purge [--older-than 30] [--all]`**: Borra de la base local los escaneos con más de `N` días de antigüedad (o todos si se usa `--all`).
