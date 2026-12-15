@@ -70,10 +70,33 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
     return assets
 
 
+def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
+    """Build a safe Nmap argument list from ScanContext (no shell=True)."""
+    scan_flag = "-sS" if ctx.scan_type == "syn" else "-sT"
+    cmd = ["nmap", scan_flag, "-sV"]
+    if ctx.udp:
+        cmd.append("-sU")
+    if ctx.os_detect:
+        cmd.append("-O")
+    if ctx.skip_ping:
+        cmd.append("-Pn")
+    if ctx.ports:
+        cmd.extend(["-p", ctx.ports])
+    else:
+        cmd.extend(["--top-ports", str(ctx.top_ports)])
+    cmd.extend(["-oX", "-"])
+    if ctx.gate.profile.nmap_timing:
+        cmd.append(ctx.gate.profile.nmap_timing)
+    if ctx.nmap_scripts:
+        cmd.extend(["--script", ctx.nmap_scripts])
+    cmd.extend(targets)
+    return cmd
+
+
 class NmapAdapterPlugin(PluginBase):
     name = "nmap-discovery"
-    version = "0.1.0"
-    description = "Service, version, and CPE discovery via Nmap (-oX) respecting cadence profiles."
+    version = "0.2.0"
+    description = "Service, version, and CPE discovery via Nmap (-oX) respecting cadence and port options."
     category = "discovery"
     safety = "safe"
     requires_binaries = ["nmap"]
@@ -103,12 +126,7 @@ class NmapAdapterPlugin(PluginBase):
             return result
 
         nmap_targets = sorted({_target_for_nmap(t) for t in ctx.targets})
-        cmd = ["nmap", "-sT", "-sV", "--top-ports", "100", "-oX", "-"]
-        if ctx.gate.profile.nmap_timing:
-            cmd.append(ctx.gate.profile.nmap_timing)
-        if ctx.nmap_scripts:
-            cmd.extend(["--script", ctx.nmap_scripts])
-        cmd.extend(nmap_targets)
+        cmd = build_nmap_command(ctx, nmap_targets)
 
         try:
             proc = await asyncio.to_thread(

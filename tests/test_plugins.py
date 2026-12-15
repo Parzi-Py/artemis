@@ -4,14 +4,36 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from artemis.network_gate import NetworkGate, ScopeGuard, load_profile
 from artemis.plugin_manager import PluginManager
-from artemis.plugins.nmap_adapter import parse_nmap_xml
+from artemis.plugins.base import ScanContext
+from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml
 
 
 def test_builtin_plugins_discovered(tmp_path: Path) -> None:
     pm = PluginManager(config_dir=tmp_path)
     names = {r.plugin.name for r in pm.discover()}
-    assert {"passive-ct", "nmap-discovery", "http-rules"}.issubset(names)
+    assert {"passive-ct", "nmap-discovery", "web-fp", "tls-adapter", "http-rules", "nuclei", "auth-ssh"}.issubset(names)
+
+
+def test_build_nmap_command_custom_options(tmp_path: Path) -> None:
+    gate = NetworkGate(scope=ScopeGuard(authorized=["10.0.0.1"]), profile=load_profile("standard"))
+    ctx = ScanContext(
+        targets=["10.0.0.1"],
+        gate=gate,
+        config_dir=tmp_path,
+        ports="22,80,443",
+        scan_type="syn",
+        udp=True,
+        os_detect=True,
+        skip_ping=True,
+    )
+    cmd = build_nmap_command(ctx, ["10.0.0.1"])
+    assert "-sS" in cmd
+    assert "-sU" in cmd
+    assert "-O" in cmd
+    assert "-Pn" in cmd
+    assert "-p" in cmd and "22,80,443" in cmd
 
 
 def test_dropin_plugin_discovery_and_safety_gate(tmp_path: Path) -> None:

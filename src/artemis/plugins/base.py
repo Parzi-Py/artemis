@@ -20,6 +20,13 @@ class ScanContext:
     config_dir: Path
     allow_intrusive: bool = False
     nmap_scripts: str | None = None
+    ports: str | None = None
+    top_ports: int = 100
+    scan_type: Literal["connect", "syn"] = "connect"
+    udp: bool = False
+    os_detect: bool = False
+    skip_ping: bool = False
+    auth_ssh: str | None = None
     discovered_assets: list[Asset] = field(default_factory=list)
 
 

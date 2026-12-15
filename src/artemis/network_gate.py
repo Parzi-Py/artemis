@@ -222,12 +222,20 @@ class NetworkGate:
         *,
         resolve_dns: bool = True,
         max_redirects: int = 5,
+        user_agent: str = "Artemis-Scanner/0.1",
+        custom_headers: dict[str, str] | None = None,
+        proxy: str | None = None,
+        verify_tls: bool = True,
     ) -> None:
         self.scope = scope
         self.profile = profile
         self.limiter = RateLimiter(profile)
         self.resolve_dns = resolve_dns
         self.max_redirects = max_redirects
+        self.user_agent = user_agent
+        self.custom_headers = custom_headers or {}
+        self.proxy = proxy
+        self.verify_tls = verify_tls
 
     async def http_get(
         self,
@@ -245,16 +253,20 @@ class NetworkGate:
             self.scope.validate_url(url, resolve_dns=self.resolve_dns)
 
         current_url = url
-        req_headers = {"User-Agent": "Artemis-Scanner/0.1"}
+        req_headers = {"User-Agent": self.user_agent, **self.custom_headers}
         if headers:
             req_headers.update(headers)
 
+        client_kwargs: dict[str, Any] = {
+            "timeout": self.profile.timeout_sec,
+            "follow_redirects": False,
+            "verify": self.verify_tls,
+        }
+        if self.proxy and not allow_external_osint:
+            client_kwargs["proxy"] = self.proxy
+
         async with self.limiter.semaphore:
-            async with httpx.AsyncClient(
-                timeout=self.profile.timeout_sec,
-                follow_redirects=False,
-                verify=True,
-            ) as client:
+            async with httpx.AsyncClient(**client_kwargs) as client:
                 for _ in range(self.max_redirects + 1):
                     await self.limiter.acquire()
                     resp = await client.get(current_url, headers=req_headers)

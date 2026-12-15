@@ -6,13 +6,16 @@ import asyncio
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import Any, Literal, Optional
 
 import typer
+import yaml
 from rich.console import Console
 from rich.table import Table
 
 from artemis import SCHEMA_VERSION, __version__
+from artemis.intel.matcher import enrich_findings_from_db
+from artemis.intel.sync import export_db_bundle, import_db_bundle, update_intelligence_db
 from artemis.models import (
     Asset,
     Finding,
@@ -30,6 +33,7 @@ from artemis.plugins.base import ScanContext
 from artemis.reporting.console import print_summary
 from artemis.reporting.html_out import write_html
 from artemis.reporting.json_out import render_json, write_json
+from artemis.storage.db import ArtemisDB
 
 DEFAULT_CONFIG_DIR = Path.home() / ".config" / "artemis"
 
@@ -54,6 +58,27 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit(code=0)
 
 
+def _load_scan_config(path: Path | None) -> dict[str, Any]:
+    if path is None:
+        return {}
+    if not path.is_file():
+        raise FileNotFoundError(f"Scan config file not found: {path}")
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Invalid scan config format in {path}")
+    return data
+
+
+def _parse_headers(raw_headers: list[str]) -> dict[str, str]:
+    parsed: dict[str, str] = {}
+    for item in raw_headers:
+        if ":" not in item:
+            raise ValueError(f"Invalid header format {item!r}; expected 'Name: Value'")
+        k, v = item.split(":", 1)
+        parsed[k.strip()] = v.strip()
+    return parsed
+
+
 @app.callback()
 def main(
     version: bool = typer.Option(
@@ -66,25 +91,50 @@ def main(
 
 @app.command()
 def scan(
+    scan_config: Optional[Path] = typer.Option(None, "-c", "--scan-config", help="YAML file with reusable scan options."),
     target: list[str] = typer.Option([], "-t", "--target", help="Target IP, CIDR, hostname, or URL (repeatable)."),
     targets_file: Optional[Path] = typer.Option(None, "-T", "--targets-file", help="File containing authorized targets."),
     exclude: list[str] = typer.Option([], "-x", "--exclude", help="Target IP, CIDR, or host to exclude (repeatable)."),
-    window: str = typer.Option("Unspecified", "--window", help="Authorized assessment window label for the report."),
-    profile: str = typer.Option("standard", "-p", "--profile", help="Cadence profile: passive | low-rate | standard."),
+    window: Optional[str] = typer.Option(None, "--window", help="Authorized assessment window label for the report."),
+    profile: Optional[str] = typer.Option(None, "-p", "--profile", help="Cadence profile: passive | low-rate | standard."),
     plugins: Optional[str] = typer.Option(None, "--plugins", help="Comma-separated list of plugins to run."),
+    exclude_plugins: Optional[str] = typer.Option(None, "--exclude-plugins", help="Comma-separated list of plugins to skip."),
     allow_intrusive: bool = typer.Option(False, "--allow-intrusive", help="Explicitly allow plugins marked as 'intrusive'."),
+    ports: Optional[str] = typer.Option(None, "--ports", help="Custom port list/range for Nmap (e.g. '22,80,443,8000-8100')."),
+    top_ports: Optional[int] = typer.Option(None, "--top-ports", help="Number of top ports to scan when --ports is omitted [default: 100]."),
+    scan_type: Optional[str] = typer.Option(None, "--scan-type", help="Nmap scan type: connect (-sT) | syn (-sS)."),
+    udp: bool = typer.Option(False, "--udp", help="Include Nmap UDP discovery (-sU)."),
+    os_detect: bool = typer.Option(False, "--os-detect", help="Enable Nmap OS detection (-O)."),
+    skip_ping: bool = typer.Option(False, "--skip-ping", help="Treat all hosts as online (Nmap -Pn)."),
     nmap_scripts: Optional[str] = typer.Option(None, "--nmap-scripts", help="Safe NSE scripts or categories for nmap_adapter."),
-    formats: str = typer.Option("html", "-f", "--format", help="Output formats (comma-separated): html,json."),
-    output_dir: Path = typer.Option(Path("./artemis-reports"), "-o", "--output-dir", help="Directory for generated deliverables."),
-    title: str = typer.Option("Vulnerability Assessment Report", "--title", help="Custom report title."),
-    tlp: str = typer.Option("AMBER", "--tlp", help="TLP classification: CLEAR|GREEN|AMBER|AMBER+STRICT|RED."),
+    auth_ssh: Optional[str] = typer.Option(None, "--auth-ssh", help="Enable authenticated mode via SSH (user@host)."),
+    timeout: Optional[float] = typer.Option(None, "--timeout", help="Override HTTP timeout in seconds."),
+    concurrency: Optional[int] = typer.Option(None, "--concurrency", help="Override max concurrent requests."),
+    rps: Optional[float] = typer.Option(None, "--rps", help="Override requests per second."),
+    user_agent: Optional[str] = typer.Option(None, "--user-agent", help="Custom HTTP User-Agent string."),
+    header: list[str] = typer.Option([], "-H", "--header", help="Custom HTTP header 'Name: Value' (repeatable)."),
+    proxy: Optional[str] = typer.Option(None, "--proxy", help="Route HTTP traffic through proxy (e.g. http://127.0.0.1:8080)."),
+    insecure: bool = typer.Option(False, "-k", "--insecure", help="Allow self-signed TLS certificates in HTTP checks."),
+    no_dns_resolve: bool = typer.Option(False, "--no-dns-resolve", help="Skip DNS IP revalidation in ScopeGuard."),
+    min_severity: Optional[Severity] = typer.Option(None, "--min-severity", help="Filter findings below this severity."),
+    formats: Optional[str] = typer.Option(None, "-f", "--format", help="Output formats (comma-separated): html,json."),
+    output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", help="Directory for generated deliverables."),
+    title: Optional[str] = typer.Option(None, "--title", help="Custom report title."),
+    tlp: Optional[str] = typer.Option(None, "--tlp", help="TLP classification: CLEAR|GREEN|AMBER|AMBER+STRICT|RED."),
     soc_annex: bool = typer.Option(False, "--soc-annex", help="Include Section 7 (SOC Observability Annex) in the HTML report."),
     json_stdout: bool = typer.Option(False, "--json-stdout", help="Print clean JSON report to stdout."),
     fail_on: Optional[Severity] = typer.Option(None, "--fail-on", help="Return exit code 1 if findings >= severity."),
     config_dir: Path = typer.Option(DEFAULT_CONFIG_DIR, "--config", help="Path to custom configuration directory."),
 ) -> None:
     """Run a vulnerability assessment against authorized targets."""
-    all_targets = list(target)
+    try:
+        cfg = _load_scan_config(scan_config)
+        custom_headers = _parse_headers(list(cfg.get("headers", [])) + list(header))
+    except (FileNotFoundError, ValueError) as exc:
+        console.print(f"[red]Configuration error: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+    all_targets = list(cfg.get("targets", [])) + list(target)
     if targets_file is not None:
         if not targets_file.is_file():
             console.print(f"[red]Targets file not found: {targets_file}[/red]")
@@ -93,29 +143,71 @@ def scan(
             line.strip() for line in targets_file.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.strip().startswith("#")
         )
-
+    all_targets = list(dict.fromkeys(all_targets))
     if not all_targets:
-        console.print("[red]No targets specified. Use -t or -T.[/red]")
+        console.print("[red]No targets specified. Use -t, -T, or --scan-config.[/red]")
         raise typer.Exit(code=2)
 
+    all_excludes = list(cfg.get("exclude", [])) + list(exclude)
+    eff_profile = profile or str(cfg.get("profile", "standard"))
+    eff_window = window or str(cfg.get("window", "Unspecified"))
+    eff_formats = formats or str(cfg.get("format", "html"))
+    eff_output_dir = output_dir or Path(str(cfg.get("output_dir", "./artemis-reports")))
+    eff_title = title or str(cfg.get("title", "Vulnerability Assessment Report"))
+    eff_tlp = (tlp or str(cfg.get("tlp", "AMBER"))).upper()
+    eff_scan_type: Literal["connect", "syn"] = (
+        "syn" if (scan_type or cfg.get("scan_type", "connect")) == "syn" else "connect"
+    )
+
     try:
-        cadence = load_profile(profile, config_dir=config_dir)
-        scope = ScopeGuard(authorized=all_targets, excluded=exclude)
-        gate = NetworkGate(scope=scope, profile=cadence)
+        cadence = load_profile(eff_profile, config_dir=config_dir)
+        if timeout is not None or "timeout" in cfg:
+            cadence.timeout_sec = float(timeout if timeout is not None else cfg["timeout"])
+        if concurrency is not None or "concurrency" in cfg:
+            cadence.concurrency = int(concurrency if concurrency is not None else cfg["concurrency"])
+        if rps is not None or "rps" in cfg:
+            cadence.requests_per_second = float(rps if rps is not None else cfg["rps"])
+
+        scope = ScopeGuard(authorized=all_targets, excluded=all_excludes)
+        gate = NetworkGate(
+            scope=scope,
+            profile=cadence,
+            resolve_dns=not (no_dns_resolve or bool(cfg.get("no_dns_resolve", False))),
+            user_agent=user_agent or str(cfg.get("user_agent", "Artemis-Scanner/0.1")),
+            custom_headers=custom_headers,
+            proxy=proxy or cfg.get("proxy"),
+            verify_tls=not (insecure or bool(cfg.get("insecure", False))),
+        )
     except (FileNotFoundError, ScopeViolationError, ValueError) as exc:
         console.print(f"[red]Configuration error: {exc}[/red]")
         raise typer.Exit(code=2)
 
     pm = PluginManager(config_dir=config_dir)
-    selected_names = [p.strip() for p in plugins.split(",") if p.strip()] if plugins else None
-    runnable, skipped = pm.select(names=selected_names, allow_intrusive=allow_intrusive)
+    plugins_str = plugins if plugins is not None else cfg.get("plugins")
+    excl_str = exclude_plugins if exclude_plugins is not None else cfg.get("exclude_plugins")
+    selected_names = [p.strip() for p in str(plugins_str).split(",") if p.strip()] if plugins_str else None
+    excluded_names = [p.strip() for p in str(excl_str).split(",") if p.strip()] if excl_str else None
+    eff_intrusive = allow_intrusive or bool(cfg.get("allow_intrusive", False))
+
+    runnable, skipped = pm.select(
+        names=selected_names,
+        exclude_names=excluded_names,
+        allow_intrusive=eff_intrusive,
+    )
 
     ctx = ScanContext(
         targets=all_targets,
         gate=gate,
         config_dir=config_dir,
-        allow_intrusive=allow_intrusive,
-        nmap_scripts=nmap_scripts,
+        allow_intrusive=eff_intrusive,
+        nmap_scripts=nmap_scripts or cfg.get("nmap_scripts"),
+        ports=ports or cfg.get("ports"),
+        top_ports=top_ports if top_ports is not None else int(cfg.get("top_ports", 100)),
+        scan_type=eff_scan_type,
+        udp=udp or bool(cfg.get("udp", False)),
+        os_detect=os_detect or bool(cfg.get("os_detect", False)),
+        skip_ping=skip_ping or bool(cfg.get("skip_ping", False)),
+        auth_ssh=auth_ssh or cfg.get("auth_ssh"),
     )
 
     async def _execute() -> tuple[list[Asset], list[Finding], list[NotTested], list[SOCObservabilityEntry]]:
@@ -141,36 +233,43 @@ def scan(
     assets, findings, not_tested, soc_entries = asyncio.run(_execute())
     finished = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    db = ArtemisDB()
+    findings = enrich_findings_from_db(db, findings)
+    if min_severity is not None:
+        findings = [f for f in findings if SEVERITY_ORDER[f.severity] <= SEVERITY_ORDER[min_severity]]
+
     scan_id = f"ART-{datetime.now(timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
-    tlp_val = tlp.upper() if tlp.upper() in {"CLEAR", "GREEN", "AMBER", "AMBER+STRICT", "RED"} else "AMBER"
+    tlp_val = eff_tlp if eff_tlp in {"CLEAR", "GREEN", "AMBER", "AMBER+STRICT", "RED"} else "AMBER"
 
     report = ScanReport(
         report=ReportMeta(
-            title=title,
+            title=eff_title,
             tlp=tlp_val,  # type: ignore[arg-type]
             scan_id=scan_id,
             profile=cadence.name,
             started_utc=started,
             finished_utc=finished,
+            dataset_versions=db.get_provenance(),
             headline=f"Evaluated {len(all_targets)} target(s); identified {len(findings)} finding(s) across {len(assets)} asset(s).",
         ),
-        scope=ScopeInfo(window=window, authorized=all_targets, excluded=exclude),
+        scope=ScopeInfo(window=eff_window, authorized=all_targets, excluded=all_excludes),
         assets=assets,
         findings=findings,
         not_tested=not_tested,
-        soc_observability=soc_entries if soc_annex else [],
+        soc_observability=soc_entries if (soc_annex or bool(cfg.get("soc_annex", False))) else [],
     )
+    db.save_scan(report)
 
     if json_stdout:
         typer.echo(render_json(report))
     else:
-        fmt_list = [f.strip().lower() for f in formats.split(",") if f.strip()]
+        fmt_list = [f.strip().lower() for f in eff_formats.split(",") if f.strip()]
         for fmt in fmt_list:
             if fmt == "html":
-                out_file = write_html(report, output_dir / f"{scan_id}.html")
+                out_file = write_html(report, eff_output_dir / f"{scan_id}.html")
                 console.print(f"[green]HTML report written:[/green] {out_file}")
             elif fmt == "json":
-                out_file = write_json(report, output_dir / f"{scan_id}.json")
+                out_file = write_json(report, eff_output_dir / f"{scan_id}.json")
                 console.print(f"[green]JSON report written:[/green] {out_file}")
             else:
                 console.print(f"[yellow]Format '{fmt}' will be available in Phase 3.[/yellow]")
@@ -180,6 +279,59 @@ def scan(
         highest = report.highest_severity()
         if highest is not None and SEVERITY_ORDER[highest] <= SEVERITY_ORDER[fail_on]:
             raise typer.Exit(code=1)
+
+
+@app.command("update-db")
+def update_db(
+    sources: Optional[str] = typer.Option(None, "--sources", help="Comma-separated sources: kev,epss,debian [default: all]."),
+    debian_release: str = typer.Option("bookworm", "--debian-release", help="Debian release codename [default: bookworm]."),
+) -> None:
+    """Synchronize local vulnerability intelligence databases."""
+    src_list = [s.strip().lower() for s in sources.split(",") if s.strip()] if sources else None
+    db = ArtemisDB()
+    try:
+        counts = asyncio.run(update_intelligence_db(db, sources=src_list, debian_release=debian_release))
+        for k, v in counts.items():
+            console.print(f"[green]Synced {k}:[/green] {v} record(s)")
+    except Exception as exc:
+        console.print(f"[red]Intelligence sync failed: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+
+@app.command("export-db")
+def export_db(
+    output_bundle: Path = typer.Argument(..., help="Output .tar.gz bundle path."),
+) -> None:
+    """Export local intelligence database bundle with SHA-256 manifest."""
+    db = ArtemisDB()
+    bundle, manifest = export_db_bundle(db, output_bundle)
+    console.print(f"[green]Exported bundle:[/green] {bundle}")
+    console.print(f"[green]SHA-256 manifest:[/green] {manifest}")
+
+
+@app.command("import-db")
+def import_db(
+    input_bundle: Path = typer.Argument(..., help="Input .tar.gz bundle path."),
+) -> None:
+    """Verify SHA-256 hash and import an offline intelligence database bundle."""
+    db = ArtemisDB()
+    try:
+        digest = import_db_bundle(input_bundle, db.db_path)
+        console.print(f"[green]Imported verified bundle (SHA-256: {digest[:16]}...)[/green]")
+    except Exception as exc:
+        console.print(f"[red]Import failed: {exc}[/red]")
+        raise typer.Exit(code=2)
+
+
+@app.command()
+def purge(
+    older_than: int = typer.Option(30, "--older-than", help="Delete scans older than N days."),
+    all_scans: bool = typer.Option(False, "--all", help="Delete all stored scan artifacts."),
+) -> None:
+    """Securely remove stored scan artifacts older than retention policy."""
+    db = ArtemisDB()
+    removed = db.purge_scans(older_than_days=older_than, delete_all=all_scans)
+    console.print(f"[green]Purged {removed} scan record(s).[/green]")
 
 
 @plugins_app.command("list")

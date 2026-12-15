@@ -34,6 +34,10 @@ artemis = "artemis.cli:app"
 passive_ct = "artemis.plugins.passive_ct:PassiveCTPlugin"
 nmap_discovery = "artemis.plugins.nmap_adapter:NmapAdapterPlugin"
 http_rules = "artemis.plugins.http_rules:HttpRulesPlugin"
+tls_adapter = "artemis.plugins.tls_adapter:TlsAdapterPlugin"
+web_fp = "artemis.plugins.web_fp_adapter:WebFingerprintPlugin"
+nuclei = "artemis.plugins.nuclei_adapter:NucleiAdapterPlugin"
+auth_ssh = "artemis.plugins.auth_ssh_adapter:AuthSshPlugin"
 
 [tool.setuptools]
 package-dir = { "" = "src" }
@@ -51,3 +55,4 @@ artemis = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

@@ -11,15 +11,23 @@ from pathlib import Path
 
 import yaml
 
+from artemis.plugins.auth_ssh_adapter import AuthSshPlugin
 from artemis.plugins.base import PluginBase
 from artemis.plugins.http_rules import HttpRulesPlugin
 from artemis.plugins.nmap_adapter import NmapAdapterPlugin
+from artemis.plugins.nuclei_adapter import NucleiAdapterPlugin
 from artemis.plugins.passive_ct import PassiveCTPlugin
+from artemis.plugins.tls_adapter import TlsAdapterPlugin
+from artemis.plugins.web_fp_adapter import WebFingerprintPlugin
 
 BUILTIN_PLUGINS: list[type[PluginBase]] = [
     PassiveCTPlugin,
     NmapAdapterPlugin,
+    WebFingerprintPlugin,
+    TlsAdapterPlugin,
     HttpRulesPlugin,
+    NucleiAdapterPlugin,
+    AuthSshPlugin,
 ]
 
 
@@ -111,6 +119,7 @@ class PluginManager:
         self,
         *,
         names: list[str] | None = None,
+        exclude_names: list[str] | None = None,
         allow_intrusive: bool = False,
     ) -> tuple[list[PluginRecord], list[tuple[str, str]]]:
         """Return selected runnable plugins and skipped (name, reason) pairs."""
@@ -119,6 +128,7 @@ class PluginManager:
 
         selected: list[PluginRecord] = []
         skipped: list[tuple[str, str]] = []
+        excluded_set = set(exclude_names or [])
 
         candidates = (
             [self._records[n] for n in names if n in self._records]
@@ -131,6 +141,9 @@ class PluginManager:
                     skipped.append((n, "Plugin not found"))
 
         for rec in candidates:
+            if rec.plugin.name in excluded_set:
+                skipped.append((rec.plugin.name, "Excluded via --exclude-plugins"))
+                continue
             if rec.plugin.safety == "intrusive" and not allow_intrusive:
                 skipped.append((rec.plugin.name, "Intrusive plugin skipped (--allow-intrusive not set)"))
                 continue
