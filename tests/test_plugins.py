@@ -33,6 +33,7 @@ def test_build_nmap_command_custom_options(tmp_path: Path) -> None:
         targets=["10.0.0.1"],
         gate=gate,
         config_dir=tmp_path,
+        excluded=["10.0.0.50"],
         ports="22,80,443",
         scan_type="syn",
         udp=True,
@@ -50,6 +51,7 @@ def test_build_nmap_command_custom_options(tmp_path: Path) -> None:
     assert "-v" in cmd_root
     assert "--reason" in cmd_root
     assert "-p" in cmd_root and "22,80,443" in cmd_root
+    assert "--exclude" in cmd_root and "10.0.0.50" in cmd_root
 
     cmd_nonroot = build_nmap_command(ctx, ["10.0.0.1"], is_root=False)
     assert "-sT" in cmd_nonroot

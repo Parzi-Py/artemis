@@ -86,12 +86,12 @@ class PluginManager:
         except TypeError:
             eps = []
         for ep in eps:
-            if ep.name in self._records:
-                continue
             try:
                 cls = ep.load()
                 if inspect.isclass(cls) and issubclass(cls, PluginBase):
                     inst = cls()
+                    if inst.name in self._records:
+                        continue
                     self._records[inst.name] = PluginRecord(
                         plugin=inst,
                         origin="entrypoint",
@@ -106,7 +106,11 @@ class PluginManager:
             for py_file in sorted(dropin_dir.glob("*.py")):
                 if py_file.name.startswith("_"):
                     continue
-                for cls in _load_dropin_file(py_file):
+                try:
+                    loaded_classes = _load_dropin_file(py_file)
+                except Exception:
+                    continue
+                for cls in loaded_classes:
                     inst = cls()
                     self._records[inst.name] = PluginRecord(
                         plugin=inst,

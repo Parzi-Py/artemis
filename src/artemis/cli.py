@@ -320,6 +320,7 @@ def scan(
         targets=all_targets,
         gate=gate,
         config_dir=config_dir,
+        excluded=all_excludes,
         allow_intrusive=eff_intrusive,
         nmap_scripts=nmap_scripts or cfg.get("nmap_scripts"),
         ports=ports or cfg.get("ports"),

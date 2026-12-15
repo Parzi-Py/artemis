@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -141,4 +142,8 @@ def import_db_bundle(bundle_path: Path, target_db_path: Path) -> str:
         if extracted is None:
             raise ValueError("Bundle does not contain artemis.db")
         target_db_path.write_bytes(extracted.read())
+    try:
+        os.chmod(target_db_path, 0o600)
+    except OSError:
+        pass
     return actual

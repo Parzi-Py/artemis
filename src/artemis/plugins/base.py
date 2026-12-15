@@ -50,6 +50,7 @@ class ScanContext:
     targets: list[str]
     gate: NetworkGate
     config_dir: Path
+    excluded: list[str] = field(default_factory=list)
     allow_intrusive: bool = False
     nmap_scripts: str | None = None
     ports: str | None = None

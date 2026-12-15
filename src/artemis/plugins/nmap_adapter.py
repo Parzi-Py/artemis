@@ -210,6 +210,10 @@ def build_nmap_command(
 
     if ctx.nmap_scripts:
         cmd.extend(["--script", ctx.nmap_scripts])
+    if ctx.excluded:
+        clean_excl = [_target_for_nmap(e) for e in ctx.excluded if e.strip()]
+        if clean_excl:
+            cmd.extend(["--exclude", ",".join(clean_excl)])
     cmd.extend(targets)
     return cmd
 

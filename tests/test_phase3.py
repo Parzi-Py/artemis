@@ -55,7 +55,9 @@ def test_exporters_sarif_ocsf_md_vex(tmp_path: Path) -> None:
 
     ocsf_lines = render_ocsf_jsonl(rep).strip().splitlines()
     assert len(ocsf_lines) == 1
-    assert json.loads(ocsf_lines[0])["class_uid"] == 2002
+    ocsf_obj = json.loads(ocsf_lines[0])
+    assert ocsf_obj["class_uid"] == 2002
+    assert ocsf_obj["vulnerabilities"] == [{"cve": {"uid": "CVE-2024-0001"}}]
 
     md = render_markdown(rep)
     assert "# Vulnerability Assessment Report" in md

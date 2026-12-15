@@ -46,10 +46,8 @@ def render_ocsf_jsonl(report: ScanReport) -> str:
                 {"name": f.asset, "uid": f.location, "type": "Asset"}
             ],
             "vulnerabilities": [
-                {
-                    "cve": {"uid": c} for c in f.cve
-                }
-            ] if f.cve else [],
+                {"cve": {"uid": c}} for c in f.cve
+            ],
         }
         lines.append(json.dumps(record))
     return "\n".join(lines) + ("\n" if lines else "")

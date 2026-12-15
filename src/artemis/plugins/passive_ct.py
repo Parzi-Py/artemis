@@ -49,7 +49,7 @@ class PassiveCTPlugin(PluginBase):
                     for entry in resp.json():
                         for name in str(entry.get("name_value", "")).splitlines():
                             cleaned = name.strip().lstrip("*.").lower()
-                            if cleaned.endswith(domain) and " " not in cleaned:
+                            if (cleaned == domain or cleaned.endswith(f".{domain}")) and " " not in cleaned:
                                 subdomains.add(cleaned)
                 else:
                     result.not_tested.append(

@@ -58,6 +58,7 @@ class AuthSshPlugin(PluginBase):
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
+            "--",
             ctx.auth_ssh,
             "cat /etc/os-release && echo '---PKGS---' && dpkg-query -W -f='${Package}\\t${Version}\\n'",
         ]
