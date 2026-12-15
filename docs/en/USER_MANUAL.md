@@ -131,7 +131,7 @@ artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.js
 
 ---
 
-### D. Managing Plugins (`artemis plugins`)
+### D. Managing & Installing Plugins (`artemis plugins`)
 
 ```bash
 artemis plugins list
@@ -139,11 +139,36 @@ artemis plugins info nmap-discovery
 artemis plugins validate
 ```
 
-Drop-in extension directories under `~/.config/artemis/`:
-- `plugins/*.py` — Custom Python `PluginBase` subclasses.
-- `rules/*.yaml` — Custom declarative HTTP configuration rules.
-- `nuclei-templates/*.yaml` — Custom Nuclei templates.
-- `profiles/*.yaml` — Custom profile overrides.
+#### How to Install Plugins & Extensions
+
+1. **Drop-in Python Plugins (No Packaging Required):**
+   Copy any `.py` file containing a `PluginBase` subclass into `~/.config/artemis/plugins/` and validate it:
+   ```bash
+   mkdir -p ~/.config/artemis/plugins
+   cp my_plugin.py ~/.config/artemis/plugins/
+   artemis plugins validate
+   artemis plugins list
+   ```
+
+2. **Packaged Python Plugins (`entry_points`):**
+   Install third-party packages that expose the `artemis.plugins` entry point:
+   ```bash
+   # If Artemis was installed globally with pipx:
+   pipx inject artemis artemis-plugin-example
+
+   # If running inside a virtual environment (.venv):
+   .venv/bin/pip install artemis-plugin-example
+   ```
+
+3. **Templates, Rules & Profiles (No Python Required):**
+   - `~/.config/artemis/rules/*.yaml` — Custom declarative HTTP configuration rules.
+   - `~/.config/artemis/nuclei-templates/*.yaml` — Custom Nuclei templates.
+   - `~/.config/artemis/profiles/*.yaml` — Custom profile overrides.
+
+4. **External Kali Binaries Used by Built-in Adapters (Optional):**
+   ```bash
+   sudo apt update && sudo apt install -y nmap nuclei testssl.sh whatweb wafw00f
+   ```
 
 ---
 

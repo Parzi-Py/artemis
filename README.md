@@ -33,6 +33,12 @@ artemis update-db
 artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
 ```
 
+### Installing Plugins
+- **Drop-in Python plugins:** copy `.py` files into `~/.config/artemis/plugins/` and run `artemis plugins validate`.
+- **Packaged plugins (`entry_points`):** `pipx inject artemis <package>` (or `.venv/bin/pip install <package>`).
+- **Custom Nuclei templates & YAML rules:** place files in `~/.config/artemis/nuclei-templates/` or `~/.config/artemis/rules/`.
+- **Optional Kali binaries:** `sudo apt install -y nmap nuclei testssl.sh whatweb wafw00f`.
+
 ---
 
 ## Key Capabilities

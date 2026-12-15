@@ -131,7 +131,7 @@ artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.js
 
 ---
 
-### D. Gestionar plugins y extensiones (`artemis plugins`)
+### D. Gestionar e instalar plugins (`artemis plugins`)
 
 ```bash
 artemis plugins list
@@ -139,11 +139,36 @@ artemis plugins info nmap-discovery
 artemis plugins validate
 ```
 
-Carpetas de extensión en `~/.config/artemis/`:
-- `plugins/*.py` — Plugins Python propios que hereden de `PluginBase`.
-- `rules/*.yaml` — Reglas YAML declarativas de configuración HTTP.
-- `nuclei-templates/*.yaml` — Plantillas YAML personalizadas de Nuclei.
-- `profiles/*.yaml` — Perfiles YAML personalizados.
+#### Cómo instalar plugins y extensiones
+
+1. **Plugins Python *drop-in* (sin empaquetar):**
+   Copia cualquier archivo `.py` con una subclase de `PluginBase` dentro de `~/.config/artemis/plugins/` y valídalo:
+   ```bash
+   mkdir -p ~/.config/artemis/plugins
+   cp mi_plugin.py ~/.config/artemis/plugins/
+   artemis plugins validate
+   artemis plugins list
+   ```
+
+2. **Plugins Python empaquetados (`entry_points`):**
+   Instala paquetes externos que declaren el grupo `artemis.plugins`:
+   ```bash
+   # Si instalaste Artemis de forma global con pipx:
+   pipx inject artemis artemis-plugin-ejemplo
+
+   # Si usas el entorno virtual (.venv):
+   .venv/bin/pip install artemis-plugin-ejemplo
+   ```
+
+3. **Plantillas, reglas y perfiles (sin escribir Python):**
+   - `~/.config/artemis/rules/*.yaml` — Reglas YAML declarativas de configuración HTTP.
+   - `~/.config/artemis/nuclei-templates/*.yaml` — Plantillas YAML personalizadas de Nuclei.
+   - `~/.config/artemis/profiles/*.yaml` — Perfiles YAML personalizados.
+
+4. **Binarios externos en Kali usados por los adaptadores (opcionales):**
+   ```bash
+   sudo apt update && sudo apt install -y nmap nuclei testssl.sh whatweb wafw00f
+   ```
 
 ---
 
