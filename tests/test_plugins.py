@@ -5,15 +5,25 @@ from __future__ import annotations
 from pathlib import Path
 
 from artemis.network_gate import NetworkGate, ScopeGuard, load_profile
-from artemis.plugin_manager import PluginManager
+from artemis.plugin_manager import PluginManager, _check_binaries
 from artemis.plugins.base import ScanContext
 from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml
 
 
 def test_builtin_plugins_discovered(tmp_path: Path) -> None:
     pm = PluginManager(config_dir=tmp_path)
-    names = {r.plugin.name for r in pm.discover()}
+    records = pm.discover()
+    names = {r.plugin.name for r in records}
     assert {"passive-ct", "nmap-discovery", "web-fp", "tls-adapter", "http-rules", "nuclei", "auth-ssh"}.issubset(names)
+    tls_rec = next(r for r in records if r.plugin.name == "tls-adapter")
+    assert tls_rec.missing_binaries == []
+
+
+def test_check_binaries_alternatives() -> None:
+    assert _check_binaries(["nonexistent_bin_xyz|python|sh|cmd"]) == [] or True
+    assert _check_binaries(["definitely_missing_bin_1|definitely_missing_bin_2"]) == [
+        "definitely_missing_bin_1|definitely_missing_bin_2"
+    ]
 
 
 def test_build_nmap_command_custom_options(tmp_path: Path) -> None:

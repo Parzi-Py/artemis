@@ -39,7 +39,13 @@ class PluginRecord:
 
 
 def _check_binaries(requires: list[str]) -> list[str]:
-    return [b for b in requires if shutil.which(b) is None]
+    """Check required binaries; supports 'alt1|alt2' alternatives."""
+    missing: list[str] = []
+    for req in requires:
+        alternatives = [alt.strip() for alt in req.split("|") if alt.strip()]
+        if not any(shutil.which(alt) is not None for alt in alternatives):
+            missing.append(req)
+    return missing
 
 
 def _load_dropin_file(path: Path) -> list[type[PluginBase]]:
