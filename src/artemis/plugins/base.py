@@ -26,6 +26,8 @@ class ScanContext:
     udp: bool = False
     os_detect: bool = False
     skip_ping: bool = False
+    verbose: bool = False
+    reason: bool = False
     auth_ssh: str | None = None
     discovered_assets: list[Asset] = field(default_factory=list)
 

@@ -49,6 +49,7 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
                 continue
             port_id = port.attrib.get("portid", "")
             proto = port.attrib.get("protocol", "tcp")
+            port_reason = state.attrib.get("reason", "")
             svc = port.find("service")
             svc_name = svc.attrib.get("name", "unknown") if svc is not None else "unknown"
             product = svc.attrib.get("product", "") if svc is not None else ""
@@ -56,6 +57,8 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
             label = f"{port_id}/{proto} {svc_name}"
             if product:
                 label += f" ({product} {version})".rstrip() + (")" if not version else "")
+            if port_reason:
+                label += f" [{port_reason}]"
             services.append(label.strip())
             if svc is not None:
                 for cpe_el in svc.findall("cpe"):
@@ -85,6 +88,10 @@ def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
         cmd.append("-O")
     if ctx.skip_ping:
         cmd.append("-Pn")
+    if ctx.verbose:
+        cmd.append("-v")
+    if ctx.reason:
+        cmd.append("--reason")
     if ctx.ports:
         cmd.extend(["-p", ctx.ports])
     else:

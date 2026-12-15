@@ -137,6 +137,8 @@ def scan(
     udp: bool = typer.Option(False, "--udp", help="Include Nmap UDP discovery (-sU)."),
     os_detect: bool = typer.Option(False, "--os-detect", help="Enable Nmap OS detection (-O)."),
     skip_ping: bool = typer.Option(False, "--skip-ping", help="Treat all hosts as online (Nmap -Pn)."),
+    verbose: bool = typer.Option(False, "--verbose", help="Enable verbose scan progress and detailed output (includes Nmap -v)."),
+    reason: bool = typer.Option(False, "--reason", help="Show detection reasons for ports, findings, and skipped checks (includes Nmap --reason)."),
     nmap_scripts: Optional[str] = typer.Option(None, "--nmap-scripts", help="Safe NSE scripts or categories for nmap_adapter."),
     auth_ssh: Optional[str] = typer.Option(None, "--auth-ssh", help="Enable authenticated mode via SSH (user@host)."),
     timeout: Optional[float] = typer.Option(None, "--timeout", help="Override HTTP timeout in seconds."),
@@ -227,6 +229,9 @@ def scan(
         allow_intrusive=eff_intrusive,
     )
 
+    eff_verbose = verbose or bool(cfg.get("verbose", False))
+    eff_reason = reason or bool(cfg.get("reason", False))
+
     ctx = ScanContext(
         targets=all_targets,
         gate=gate,
@@ -239,6 +244,8 @@ def scan(
         udp=udp or bool(cfg.get("udp", False)),
         os_detect=os_detect or bool(cfg.get("os_detect", False)),
         skip_ping=skip_ping or bool(cfg.get("skip_ping", False)),
+        verbose=eff_verbose,
+        reason=eff_reason,
         auth_ssh=auth_ssh or cfg.get("auth_ssh"),
     )
 
@@ -250,7 +257,11 @@ def scan(
         ]
         soc_acc: list[SOCObservabilityEntry] = []
 
-        for rec in runnable:
+        for idx, rec in enumerate(runnable):
+            if idx > 0 and cadence.phase_delay_sec > 0:
+                await asyncio.sleep(cadence.phase_delay_sec)
+            if eff_verbose and not json_stdout:
+                console.print(f"[dim]Running plugin:[/dim] [cyan]{rec.plugin.name}[/cyan]")
             res = await rec.plugin.run(ctx)
             for a in res.assets:
                 assets_acc[a.address] = a
@@ -258,6 +269,11 @@ def scan(
             not_tested_acc.extend(res.not_tested)
             soc_acc.extend(res.soc_entries)
             ctx.discovered_assets = list(assets_acc.values())
+            if eff_verbose and not json_stdout:
+                console.print(
+                    f"[dim]  -> {rec.plugin.name}: {len(res.assets)} asset(s), "
+                    f"{len(res.findings)} finding(s), {len(res.not_tested)} not tested[/dim]"
+                )
 
         return list(assets_acc.values()), findings_acc, not_tested_acc, soc_acc
 
@@ -299,7 +315,7 @@ def scan(
         typer.echo(render_json(report))
     else:
         _write_deliverables(report, eff_formats, eff_output_dir)
-        print_summary(report, console=console)
+        print_summary(report, console=console, verbose=eff_verbose, show_reason=eff_reason)
 
     if fail_on is not None:
         highest = report.highest_severity()

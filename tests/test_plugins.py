@@ -37,12 +37,16 @@ def test_build_nmap_command_custom_options(tmp_path: Path) -> None:
         udp=True,
         os_detect=True,
         skip_ping=True,
+        verbose=True,
+        reason=True,
     )
     cmd = build_nmap_command(ctx, ["10.0.0.1"])
     assert "-sS" in cmd
     assert "-sU" in cmd
     assert "-O" in cmd
     assert "-Pn" in cmd
+    assert "-v" in cmd
+    assert "--reason" in cmd
     assert "-p" in cmd and "22,80,443" in cmd
 
 
