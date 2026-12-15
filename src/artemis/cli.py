@@ -146,20 +146,28 @@ def main(
 
 @app.command(
     epilog=(
+        "Common Pitfalls:\n"
+        "  • -o/--output-dir is a FOLDER, not a filename! Use -n/--name for the filename:\n"
+        "      Wrong: artemis scan -t 10.0.0.1 -o ./out/report.html\n"
+        "      Right: artemis scan -t 10.0.0.1 -o ./out -n report\n"
+        "  • -p is --profile (NOT ports!). Use --ports for ports:\n"
+        "      Wrong: artemis scan -t 10.0.0.1 -p 80,443\n"
+        "      Right: artemis scan -t 10.0.0.1 -p standard --ports 80,443\n"
+        "  • Web/TLS plugins (http-rules, tls-adapter, nuclei, web-fp) require http:// or https:// URLs.\n\n"
         "Examples:\n"
-        "  artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports\n"
-        "  artemis scan -t 192.168.56.10 --ports 22,80,443,8000-8100 --verbose --reason\n"
-        "  artemis scan -t https://lab.local --proxy http://127.0.0.1:8080 -k\n"
+        "  artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports -n local-lab\n"
+        "  artemis scan -t 192.168.56.10 --ports 22,80,443,8000-8100 --verbose --reason -o ./reports\n"
+        "  artemis scan -t https://lab.local --proxy http://127.0.0.1:8080 -k -o ./reports\n"
         "  artemis scan -c lab.yaml --fail-on high --json-stdout > report.json"
     )
 )
 def scan(
     scan_config: Optional[Path] = typer.Option(None, "-c", "--scan-config", rich_help_panel="Target & Scope", help="YAML file with reusable scan options (CLI flags override file values)."),
-    target: list[str] = typer.Option([], "-t", "--target", rich_help_panel="Target & Scope", help="Target IP, CIDR, hostname, or URL (repeatable)."),
+    target: list[str] = typer.Option([], "-t", "--target", rich_help_panel="Target & Scope", help="Target IP, CIDR, hostname, or http(s):// URL (repeat -t for multiple; URLs enable web/TLS plugins)."),
     targets_file: Optional[Path] = typer.Option(None, "-T", "--targets-file", rich_help_panel="Target & Scope", help="File containing authorized targets (one per line; # comments ignored)."),
     exclude: list[str] = typer.Option([], "-x", "--exclude", rich_help_panel="Target & Scope", help="Target IP, CIDR, or host to always exclude (repeatable)."),
     window: Optional[str] = typer.Option(None, "--window", rich_help_panel="Target & Scope", help="Authorized assessment window label shown in the report."),
-    profile: Optional[str] = typer.Option(None, "-p", "--profile", rich_help_panel="Profiles & Plugins", help="Profile: passive | low-rate | standard | stealth-low | stealth-mid | stealth-high [default: standard]."),
+    profile: Optional[str] = typer.Option(None, "-p", "--profile", rich_help_panel="Profiles & Plugins", help="Cadence/profile name (NOT ports): passive | low-rate | standard | stealth-low | stealth-mid | stealth-high [default: standard]."),
     plugins: Optional[str] = typer.Option(None, "--plugins", rich_help_panel="Profiles & Plugins", help="Comma-separated plugins to run (e.g. nmap-discovery,http-rules,tls-adapter)."),
     exclude_plugins: Optional[str] = typer.Option(None, "--exclude-plugins", rich_help_panel="Profiles & Plugins", help="Comma-separated plugins to skip (e.g. passive-ct)."),
     allow_intrusive: bool = typer.Option(False, "--allow-intrusive", rich_help_panel="Profiles & Plugins", help="Explicitly allow plugins or templates marked as 'intrusive'."),
@@ -183,8 +191,8 @@ def scan(
     no_dns_resolve: bool = typer.Option(False, "--no-dns-resolve", rich_help_panel="Network & HTTP Overrides", help="Skip DNS IP revalidation in ScopeGuard."),
     min_severity: Optional[Severity] = typer.Option(None, "--min-severity", rich_help_panel="Deliverables & CI/CD", help="Filter findings below this severity (critical|high|medium|low|info)."),
     formats: Optional[str] = typer.Option(None, "-f", "--format", rich_help_panel="Deliverables & CI/CD", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
-    output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", rich_help_panel="Deliverables & CI/CD", help="Directory for generated deliverables [default: ./artemis-reports]."),
-    name: Optional[str] = typer.Option(None, "-n", "--name", rich_help_panel="Deliverables & CI/CD", help="Custom base filename for output reports (defaults to scan_id)."),
+    output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", rich_help_panel="Deliverables & CI/CD", help="FOLDER path (not filename!) for deliverables [default: ./artemis-reports]. Use -n for filename."),
+    name: Optional[str] = typer.Option(None, "-n", "--name", rich_help_panel="Deliverables & CI/CD", help="Custom base filename WITHOUT extension (e.g. -n my-scan -> my-scan.html). Defaults to scan_id."),
     title: Optional[str] = typer.Option(None, "--title", rich_help_panel="Deliverables & CI/CD", help="Custom report title."),
     tlp: Optional[str] = typer.Option(None, "--tlp", rich_help_panel="Deliverables & CI/CD", help="TLP classification: CLEAR | GREEN | AMBER | AMBER+STRICT | RED [default: AMBER]."),
     soc_annex: bool = typer.Option(False, "--soc-annex", rich_help_panel="Deliverables & CI/CD", help="Include Section 7 (SOC Observability Annex) in HTML and SARIF outputs."),
@@ -221,6 +229,18 @@ def scan(
     eff_formats = formats or str(cfg.get("format", "html"))
     eff_output_dir = output_dir or Path(str(cfg.get("output_dir", "./artemis-reports")))
     eff_name = name or cfg.get("name")
+    if eff_output_dir.suffix.lower() in {".html", ".json", ".sarif", ".md", ".jsonl", ".vex"}:
+        console.print(
+            f"[red]Error:[/red] -o/--output-dir expects a FOLDER, not a filename ('{eff_output_dir}').\n"
+            f"[yellow]Use:[/yellow] -o {eff_output_dir.parent} -n {eff_output_dir.stem}"
+        )
+        raise typer.Exit(code=2)
+    if any(ch.isdigit() for ch in eff_profile) and eff_profile not in {"passive", "low-rate", "standard", "stealth-low", "stealth-mid", "stealth-high"}:
+        console.print(
+            f"[red]Error:[/red] -p/--profile expects a profile name (e.g. standard, low-rate, passive), not '{eff_profile}'.\n"
+            f"[yellow]To target specific ports, use:[/yellow] --ports {eff_profile}"
+        )
+        raise typer.Exit(code=2)
     eff_title = title or str(cfg.get("title", "Vulnerability Assessment Report"))
     eff_tlp = (tlp or str(cfg.get("tlp", "AMBER"))).upper()
     eff_scan_type: Literal["connect", "syn"] = (

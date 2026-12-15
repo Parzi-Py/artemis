@@ -206,3 +206,16 @@ Specify one or more formats with `-f / --format`:
 ## 5. Local Operation Log (`LocalAuditLog`)
 
 `src/artemis/core/audit.py` provides a strictly local Fernet-encrypted operation log (`~/.local/share/artemis/audit/artemis.audit.enc`, `0600` file, `0700` dir) recording only `ts`, `level`, `module`, `msg`, and `dur_ms`—never operator identity, target IPs/domains, or findings.
+
+---
+
+## 6. Common Mistakes & How to Avoid Them
+
+| Mistake | Why it fails | Correct usage |
+| :--- | :--- | :--- |
+| Passing a filename to `-o` (`-o ./ual/report.html`) | `-o` is `--output-dir` (a **folder**), not a filename. | Use `-o` for the folder and `-n` for the filename:<br>`artemis scan -t 10.0.0.1 -o ./ual -n report` |
+| Using `-p` for ports (`-p 80,443`) | Unlike Nmap, `-p` in Artemis is `--profile`. | Use `--ports`:<br>`artemis scan -t 10.0.0.1 -p standard --ports 80,443` |
+| Expecting web/TLS checks on bare IPs (`-t 10.0.0.1`) | `http-rules`, `tls-adapter`, `nuclei`, and `web-fp` only run on `http://` or `https://` targets. | Include the URL scheme:<br>`artemis scan -t https://10.0.0.1` |
+| Running `--scan-type syn` without `sudo` | SYN scans (`-sS`) require raw socket privileges. | Run with `sudo` or use default `connect` (`-sT`). |
+| Copying `<SCAN_ID>` literally in `zsh` (`diff <ID1> <ID2>`) | `zsh` treats `<` and `>` as shell redirections. | Replace with real IDs or `.json` paths without `< >`:<br>`artemis diff ./reports/a.json ./reports/b.json -f html -o ./diff.html` |
+| Global `artemis` misses new flags after `git pull` | `pipx` keeps an isolated copy until reinstalled. | Refresh the global binary after pulling:<br>`git pull origin main && pipx install --force .` |
