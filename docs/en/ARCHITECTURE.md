@@ -6,7 +6,7 @@
 
 1. **Detection over Exploitation:** Artemis identifies, validates, correlates, and prioritizes vulnerabilities without executing destructive exploits. Exploit-DB is used strictly as an offline reference.
 2. **Standards-Aligned:** Methodology and reporting align with **NIST SP 800-115**, **PTES**, **OWASP WSTG**, **CVSS v4.0/v3.1**, **SSVC**, **SARIF 2.1.0**, and **OpenVEX**.
-3. **Single Network Egress Gate:** Every outbound connection passes through `NetworkGate` to enforce target scope, DNS/redirect IP revalidation, and rate-limiting profiles (`passive`, `low-rate`, `standard`).
+3. **Single Network Egress Gate:** Every outbound connection passes through `NetworkGate` to enforce target scope, DNS/redirect IP revalidation, and rate-limiting profiles (`passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid`, `stealth-high`).
 4. **Explicit Coverage Transparency:** Unexecuted or inconclusive checks are always recorded as `NOT_TESTED` or `INCONCLUSIVE`—never silently omitted.
 5. **Security of the Tool Itself:** No `shell=True` subprocesses, strict `ipaddress`/`idna` validation, Jinja2 `autoescape=True`, HTTPS-only report links, ANSI sanitization, secret redaction, and encrypted local storage (`0700`/`0600`).
 6. **English-First Tooling:** All CLI commands, flags, `-h` outputs, and logs default to English.
@@ -17,7 +17,7 @@
 
 ```mermaid
 flowchart TD
-    A["CLI (artemis) + YAML Profiles (passive / low-rate / standard)"] --> B["NetworkGate (Scope Guard + DNS/Redirect Check + Rate Limiter)"]
+    A["CLI (artemis) + YAML Profiles (passive / low-rate / standard / stealth-low / stealth-mid / stealth-high)"] --> B["NetworkGate (Scope Guard + DNS/Redirect Check + Rate Limiter)"]
     B --> C["Plugin Manager (entry_points + ~/.config/artemis/plugins/)"]
     C --> C1["Discovery: crt.sh, DNS, Nmap (-oX), whatweb/wafw00f"]
     C --> C2["Analyzers: Nuclei (-jsonl), testssl/sslyze, YAML Rules, Auth Mode"]
@@ -29,8 +29,6 @@ flowchart TD
     E1 & E2 --> F["Decision Engine (SSVC) + Confidence Scoring + OpenVEX"]
     F --> G["Protected Storage (Encrypted DB + Local Deconfliction Log + Hash Diff)"]
     G --> H["Exporters: Formal HTML (Primary), JSON, SARIF 2.1.0, MD, OCSF, VEX"]
-```
-
 ---
 
 ## 3. Extensible Plugin & Compatibility Architecture

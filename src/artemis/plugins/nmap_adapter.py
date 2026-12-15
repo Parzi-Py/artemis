@@ -1,4 +1,9 @@
-"""Safe Nmap XML (-oX) wrapper plugin for port, service, and CPE discovery."""
+"""Safe Nmap XML (-oX) wrapper plugin for port, service, and CPE discovery.
+
+Modified to honor stealth profile parameters (timing, decoys, source port,
+randomize hosts, max rate, max retries). Protocol manipulation flags
+(-f, --mtu, --ttl, --spoof-mac, --badsum) are intentionally NOT supported.
+"""
 
 from __future__ import annotations
 
@@ -85,8 +90,23 @@ def build_nmap_command(ctx: ScanContext, targets: list[str]) -> list[str]:
     else:
         cmd.extend(["--top-ports", str(ctx.top_ports)])
     cmd.extend(["-oX", "-"])
-    if ctx.gate.profile.nmap_timing:
-        cmd.append(ctx.gate.profile.nmap_timing)
+
+    # --- Stealth profile parameters ---
+    profile = ctx.gate.profile
+    if getattr(profile, "nmap_timing", None):
+        cmd.append(profile.nmap_timing)
+    if getattr(profile, "nmap_decoys", None):
+        cmd.extend(["-D", profile.nmap_decoys])
+    if getattr(profile, "nmap_source_port", None):
+        cmd.extend(["--source-port", str(profile.nmap_source_port)])
+    if getattr(profile, "nmap_randomize_hosts", False):
+        cmd.append("--randomize-hosts")
+    if getattr(profile, "nmap_max_rate", None):
+        cmd.extend(["--max-rate", str(profile.nmap_max_rate)])
+    if getattr(profile, "nmap_max_retries", None) is not None:
+        cmd.extend(["--max-retries", str(profile.nmap_max_retries)])
+    # Explicitly NOT passed: -f, --mtu, --ttl, --spoof-mac, --badsum
+
     if ctx.nmap_scripts:
         cmd.extend(["--script", ctx.nmap_scripts])
     cmd.extend(targets)

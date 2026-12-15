@@ -1,0 +1,17 @@
+name: stealth-low
+description: "Near-normal pacing with mild jitter. For SOC/Blue Team detection exercises."
+allow_active: true
+concurrency: 8
+requests_per_second: 5.0
+jitter_min_sec: 0.1
+jitter_max_sec: 0.5
+timeout_sec: 10.0
+nmap_timing: "-T3"
+phase_delay_sec: 0.5
+nmap_decoys: null
+nmap_source_port: null
+nmap_randomize_hosts: true
+nmap_max_rate: 50
+nmap_max_retries: 2
+user_agent_pool: "default"
+follow_redirects: true

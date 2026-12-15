@@ -14,10 +14,14 @@
   - **Import Support:** Ingests results from Nmap XML, Nuclei JSONL, testssl JSON, OWASP ZAP JSON, Burp XML, SARIF 2.1.0, and Greenbone/OpenVAS (`python-gvm`).
 - **Backport-Aware Intelligence:** Combines **Debian/Ubuntu Security Trackers** (using Debian version semantics) with **NVD API 2.0**, **CVE List V5**, **OSV.dev**, **CISA KEV**, and **FIRST EPSS** to separate severity from confidence.
 - **SSVC Prioritization & VEX:** Explicit decision matrix (SSVC) and **OpenVEX** tracking for confirmed false positives (`not_affected`).
+- **Cadence & Stealth Profiles:** Built-in YAML profiles (`passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid`, `stealth-high`) controlling concurrency, request rate, jitter, Nmap timing, decoys, and User-Agent rotation. Stealth profiles are oriented toward **SOC/Blue Team detection exercises**.
 - **Executive & Technical Deliverables:**
   - **Primary Output:** Self-contained, formal HTML report (strict CSP, `autoescape=True`, print-to-PDF ready, zero external assets).
   - **Additional Formats:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, and `vex`, plus CI-ready exit codes (`0`/`1`/`2`).
 - **Security by Design:** Single network egress gate (`NetworkGate`) with DNS/redirect IP revalidation, no `shell=True`, automatic secret redaction, encrypted local storage (`0700`/`0600`), and explicit `NOT_TESTED` / `INCONCLUSIVE` coverage tracking.
+- **Encrypted Local Operation Log:** `LocalAuditLog` (`src/artemis/core/audit.py`) maintains a strictly local, Fernet-encrypted log for debugging and post-incident analysis. It records no operator identity, authorization ID, target IP/domain, or findings; it is never transmitted over the network.
+
+> **Technical note on evasion:** Stealth profiles **do not** use TCP fragmentation (`-f`), TTL manipulation (`--ttl`), or MAC spoofing (`--spoof-mac`). On modern networks with Suricata/Zeek, these techniques trigger protocol-anomaly alerts and produce the opposite of the intended effect. Effective evasion is based on reducing traffic density (slow timing), adding jitter, rotating User-Agent, and avoiding redirects that could reveal out-of-scope infrastructure.
 
 ---
 

@@ -6,7 +6,7 @@
 
 1. **Detección sobre explotación:** Artemis identifica, valida, correlaciona y prioriza vulnerabilidades sin ejecutar exploits destructivos. Exploit-DB se utiliza únicamente como referencia offline.
 2. **Alineación con estándares:** Metodología y reportes alineados con **NIST SP 800-115**, **PTES**, **OWASP WSTG**, **CVSS v4.0/v3.1**, **SSVC**, **SARIF 2.1.0** y **OpenVEX**.
-3. **Compuerta única de salida de red:** Todo tráfico saliente pasa obligatoriamente por `NetworkGate` para hacer cumplir el alcance, revalidar IPs en DNS/redirecciones y aplicar perfiles de cadencia (`passive`, `low-rate`, `standard`).
+3. **Compuerta única de salida de red:** Todo tráfico saliente pasa obligatoriamente por `NetworkGate` para hacer cumplir el alcance, revalidar IPs en DNS/redirecciones y aplicar perfiles de cadencia (`passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid`, `stealth-high`).
 4. **Transparencia de cobertura:** Todo control que no se pudo ejecutar o confirmar queda registrado explícitamente como `NOT_TESTED` o `INCONCLUSIVE`; nunca se omite en silencio.
 5. **Seguridad de la propia herramienta:** Prohibición de `shell=True`, validación estricta con `ipaddress`/`idna`, Jinja2 con `autoescape=True`, enlaces HTTPS únicamente, limpieza de secuencias ANSI, redacción de secretos y almacenamiento local protegido (`0700`/`0600`).
 6. **Herramienta en inglés por defecto:** Todos los comandos CLI, banderas, salidas `-h` y registros se muestran en inglés de forma predeterminada.
@@ -17,7 +17,7 @@
 
 ```mermaid
 flowchart TD
-    A["CLI (artemis) + Perfiles YAML (passive / low-rate / standard)"] --> B["NetworkGate (Scope Guard + Validación DNS/Redirect + Rate Limiter)"]
+    A["CLI (artemis) + Perfiles YAML (passive / low-rate / standard / stealth-low / stealth-mid / stealth-high)"] --> B["NetworkGate (Scope Guard + Validación DNS/Redirect + Rate Limiter)"]
     B --> C["Plugin Manager (entry_points + ~/.config/artemis/plugins/)"]
     C --> C1["Descubrimiento: crt.sh, DNS, Nmap (-oX), whatweb/wafw00f"]
     C --> C2["Analizadores: Nuclei (-jsonl), testssl/sslyze, Reglas YAML, Modo Auth"]
@@ -29,8 +29,6 @@ flowchart TD
     E1 & E2 --> F["Motor de Decisión (SSVC) + Confianza + OpenVEX"]
     F --> G["Almacenamiento Protegido (BD Cifrada + Log Local de Deconfliction + Hash Diff)"]
     G --> H["Exportadores: HTML Formal (Principal), JSON, SARIF 2.1.0, MD, OCSF, VEX"]
-```
-
 ---
 
 ## 3. Arquitectura Extensible de Plugins y Compatibilidad

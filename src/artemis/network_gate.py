@@ -1,4 +1,10 @@
-"""Single network egress gate: ScopeGuard, DNS/redirect revalidation, and RateLimiter."""
+"""Single network egress gate: ScopeGuard, DNS/redirect revalidation, and RateLimiter.
+
+Modified to support stealth profiles for SOC/Blue Team detection exercises.
+Stealth profiles control pacing, jitter, decoys, and User-Agent rotation.
+Protocol manipulation (TCP fragmentation, TTL, MAC spoofing) is intentionally
+NOT supported: modern NIDS (Suricata/Zeek) flag it as protocol anomaly.
+"""
 
 from __future__ import annotations
 
@@ -35,6 +41,15 @@ class CadenceProfile(BaseModel):
     timeout_sec: float = Field(default=10.0, gt=0.0)
     nmap_timing: str | None = "-T3"
     phase_delay_sec: float = Field(default=0.0, ge=0.0)
+
+    # --- Stealth profile parameters (new) ---
+    nmap_decoys: str | None = None
+    nmap_source_port: int | None = None
+    nmap_randomize_hosts: bool = False
+    nmap_max_rate: int | None = None
+    nmap_max_retries: int | None = None
+    user_agent_pool: str = "default"
+    follow_redirects: bool = True
 
 
 def load_profile(name: str, config_dir: Path | None = None) -> CadenceProfile:
@@ -78,7 +93,6 @@ def _extract_host_and_net(entry: str) -> tuple[str | None, IPNet | None]:
         except ValueError:
             raw = raw.split("/", 1)[0]
 
-    # Handle host:port for IPv4 or hostnames (IPv6 with brackets handled above)
     if raw.count(":") == 1 and not raw.startswith("["):
         host_part, maybe_port = raw.rsplit(":", 1)
         if maybe_port.isdigit():
@@ -137,7 +151,6 @@ class ScopeGuard:
         host, net = _extract_host_and_net(target)
         if net is not None:
             if any(net.overlaps(en) for en in self._excl_nets):
-                # Allow if only partial overlap? No, block if the target itself is excluded.
                 if all(any(addr in en for en in self._excl_nets) for addr in [net.network_address]):
                     raise ScopeViolationError(f"Target network {target} is excluded.")
             if not any(net.subnet_of(an) for an in self._auth_nets if net.version == an.version):
@@ -212,6 +225,15 @@ class RateLimiter:
         return self._semaphore
 
 
+# Common browser User-Agent pool for stealth rotation
+_BROWSER_UA_POOL = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (X11; Linux x86_64; rv:121.0) Gecko/20100101 Firefox/121.0",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0",
+]
+
+
 class NetworkGate:
     """Single mandatory egress gate for all network traffic."""
 
@@ -237,6 +259,12 @@ class NetworkGate:
         self.proxy = proxy
         self.verify_tls = verify_tls
 
+    def _pick_user_agent(self) -> str:
+        """Rotate UA from browser pool when profile requests it."""
+        if self.profile.user_agent_pool == "browser_common":
+            return random.choice(_BROWSER_UA_POOL)
+        return self.user_agent
+
     async def http_get(
         self,
         url: str,
@@ -253,7 +281,7 @@ class NetworkGate:
             self.scope.validate_url(url, resolve_dns=self.resolve_dns)
 
         current_url = url
-        req_headers = {"User-Agent": self.user_agent, **self.custom_headers}
+        req_headers = {"User-Agent": self._pick_user_agent(), **self.custom_headers}
         if headers:
             req_headers.update(headers)
 
@@ -271,6 +299,8 @@ class NetworkGate:
                     await self.limiter.acquire()
                     resp = await client.get(current_url, headers=req_headers)
                     if resp.is_redirect and "location" in resp.headers:
+                        if not self.profile.follow_redirects:
+                            return resp
                         next_url = urljoin(current_url, resp.headers["location"])
                         if not allow_external_osint:
                             self.scope.validate_url(next_url, resolve_dns=self.resolve_dns)

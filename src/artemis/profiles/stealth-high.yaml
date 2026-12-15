@@ -1,0 +1,17 @@
+name: stealth-high
+description: "Slow scan, minimal density, browser-like UA rotation. For SOC/Blue Team detection exercises."
+allow_active: true
+concurrency: 2
+requests_per_second: 0.5
+jitter_min_sec: 2.0
+jitter_max_sec: 8.0
+timeout_sec: 15.0
+nmap_timing: "-T1"
+phase_delay_sec: 5.0
+nmap_decoys: "RND:5"
+nmap_source_port: 53
+nmap_randomize_hosts: true
+nmap_max_rate: 5
+nmap_max_retries: 1
+user_agent_pool: "browser_common"
+follow_redirects: false

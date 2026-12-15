@@ -14,10 +14,14 @@
   - **Importadores:** Ingiere resultados de Nmap XML, Nuclei JSONL, testssl JSON, OWASP ZAP JSON, Burp XML, SARIF 2.1.0 y Greenbone/OpenVAS (`python-gvm`).
 - **Inteligencia consciente de *backports*:** Combina los **Security Trackers de Debian/Ubuntu** (con semántica de versiones Debian) con **NVD API 2.0**, **CVE List V5**, **OSV.dev**, **CISA KEV** y **FIRST EPSS**, separando severidad de confianza.
 - **Priorización SSVC y VEX:** Matriz de decisión explícita (SSVC) y soporte **OpenVEX** para documentar falsos positivos confirmados (`not_affected`).
+- **Perfiles de cadencia y sigilo:** Perfiles YAML integrados (`passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid`, `stealth-high`) que controlan concurrencia, límite de peticiones, jitter, timing de Nmap, decoys y rotación de User-Agent. Los perfiles de sigilo están orientados a **ejercicios de detección SOC/Blue Team**.
 - **Entregables ejecutivos y técnicos:**
   - **Entregable principal:** Reporte HTML formal autocontenido (CSP estricta, `autoescape=True`, listo para imprimir a PDF, sin dependencias externas).
   - **Formatos alternativos:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf` y `vex`, además de códigos de salida para CI (`0`/`1`/`2`).
 - **Seguridad por diseño:** Compuerta única de salida de red (`NetworkGate`) con revalidación de IP en DNS y redirecciones, prohibición de `shell=True`, redacción automática de secretos, almacenamiento local protegido (`0700`/`0600`) y registro explícito de controles `NOT_TESTED` / `INCONCLUSIVE`.
+- **Registro de operaciones local cifrado:** `LocalAuditLog` (`src/artemis/core/audit.py`) mantiene un registro estrictamente local y cifrado (Fernet) para depuración y análisis de fallos. No registra identidad del operador, ID de autorización, IP/dominio objetivo ni hallazgos; nunca se emite a la red.
+
+> **Nota técnica sobre evasión:** Los perfiles de sigilo **no** utilizan fragmentación TCP (`-f`), manipulación de TTL (`--ttl`) ni MAC spoofing (`--spoof-mac`). En redes modernas con Suricata/Zeek, estas técnicas activan alertas de anomalía de protocolo y producen el efecto contrario al buscado. La evasión efectiva se basa en reducir la densidad de tráfico (timing lento), añadir jitter, rotar User-Agent y evitar redirecciones que puedan revelar infraestructura fuera de alcance.
 
 ---
 

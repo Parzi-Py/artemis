@@ -1,0 +1,17 @@
+name: stealth-mid
+description: "Moderate pacing with some decoys. For SOC/Blue Team detection exercises."
+allow_active: true
+concurrency: 4
+requests_per_second: 2.0
+jitter_min_sec: 0.5
+jitter_max_sec: 2.0
+timeout_sec: 12.0
+nmap_timing: "-T2"
+phase_delay_sec: 2.0
+nmap_decoys: "RND:3"
+nmap_source_port: 443
+nmap_randomize_hosts: true
+nmap_max_rate: 20
+nmap_max_retries: 2
+user_agent_pool: "browser_common"
+follow_redirects: false
