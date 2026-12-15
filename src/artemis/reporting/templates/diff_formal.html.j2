@@ -1,0 +1,81 @@
+{#
+  ARTEMIS FORMAL DIFF REPORT TEMPLATE (Jinja2)
+  Mandatory render with autoescape=True.
+#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Scan Diff · {{ baseline_id }} -> {{ current_id }}</title>
+<style>
+:root{
+  --bg:#0e131b;--surface:#141b26;--surface-2:#1b2433;--line:#2b3648;
+  --text:#e2e8f0;--text-strong:#f8fafc;--muted:#94a3b8;--accent:#3b82f6;
+  --new:#ef4444;--persist:#eab308;--fixed:#22c55e;
+  --font-serif:Georgia,"Cambria","Liberation Serif",serif;
+  --font-sans:"Segoe UI","Liberation Sans",Arial,sans-serif;
+  --font-mono:ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 var(--font-sans);font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:0 auto;padding:28px 24px}
+h1,h2{font-family:var(--font-serif);color:var(--text-strong);margin:.4em 0}
+h2{font-size:1.25rem;padding:8px 0 8px 12px;border-left:3px solid var(--accent);border-bottom:1px solid var(--line);margin:26px 0 14px}
+code{font:.86em var(--font-mono);background:#182232;padding:1px 5px;border:1px solid var(--line);border-radius:2px}
+.banner{background:var(--surface);border:1px solid var(--line);border-top:4px solid var(--accent);border-radius:3px;padding:22px 26px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}
+.card{background:var(--surface);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:3px;padding:14px 16px}
+.card.c-new{border-top-color:var(--new)}
+.card.c-persist{border-top-color:var(--persist)}
+.card.c-fixed{border-top-color:var(--fixed)}
+.card strong{display:block;font-family:var(--font-serif);font-size:2rem;color:var(--text-strong)}
+.card span{font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:600}
+.wrap{overflow-x:auto;border:1px solid var(--line);border-radius:3px}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th{background:var(--surface-2);color:var(--text-strong);text-align:left;padding:9px 12px;font-size:.78rem;text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line)}
+td{padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr:nth-child(even) td{background:var(--surface)}
+@media (max-width:700px){.cards{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header class="banner">
+  <h1>Remediation &amp; Re-Test Comparison Report</h1>
+  <p>Baseline: <code>{{ baseline_id }}</code> &rarr; Current: <code>{{ current_id }}</code></p>
+</header>
+
+<div class="cards">
+  <div class="card c-new"><strong>{{ new | length }}</strong><span>New Findings</span></div>
+  <div class="card c-persist"><strong>{{ persistent | length }}</strong><span>Persistent Findings</span></div>
+  <div class="card c-fixed"><strong>{{ remediated | length }}</strong><span>Remediated Findings</span></div>
+</div>
+
+{% for title, items in [('New Findings', new), ('Persistent Findings', persistent), ('Remediated Findings', remediated)] %}
+<section>
+  <h2>{{ title }}</h2>
+  <div class="wrap"><table>
+    <thead><tr><th>ID</th><th>Severity</th><th>Title</th><th>Asset</th><th>Location</th></tr></thead>
+    <tbody>
+    {% for f in items %}
+      <tr>
+        <td><code>{{ f.id }}</code></td>
+        <td>{{ f.severity | upper }}</td>
+        <td>{{ f.title }}</td>
+        <td>{{ f.asset }}</td>
+        <td><code>{{ f.location }}</code></td>
+      </tr>
+    {% else %}
+      <tr><td colspan="5">None.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endfor %}
+</main>
+</body>
+</html>

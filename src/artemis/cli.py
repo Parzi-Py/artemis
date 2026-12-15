@@ -15,7 +15,7 @@ from rich.table import Table
 
 from artemis import SCHEMA_VERSION, __version__
 from artemis.decision.vex import apply_openvex, write_openvex
-from artemis.intel.matcher import enrich_findings_from_db
+from artemis.intel.matcher import correlate_asset_cpes, enrich_findings_from_db
 from artemis.intel.sync import export_db_bundle, import_db_bundle, update_intelligence_db
 from artemis.models import (
     Asset,
@@ -33,6 +33,8 @@ from artemis.plugin_manager import PluginManager
 from artemis.plugins.base import ScanContext
 from artemis.plugins.importers import SUPPORTED_IMPORT_FORMATS, import_external_report
 from artemis.reporting.console import print_summary
+from artemis.reporting.defectdojo_out import write_defectdojo
+from artemis.reporting.diff_html_out import render_diff_html, write_diff_html
 from artemis.reporting.html_out import write_html
 from artemis.reporting.json_out import render_json, write_json
 from artemis.reporting.md_out import write_markdown
@@ -96,6 +98,7 @@ def _write_deliverables(report: ScanReport, formats_str: str, output_dir: Path) 
         "ocsf": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
         "jsonl": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
         "vex": (f"{scan_id}.vex.json", write_openvex, "OpenVEX"),
+        "dojo": (f"{scan_id}.defectdojo.json", write_defectdojo, "DefectDojo JSON"),
     }
     for fmt in fmt_list:
         entry = writers.get(fmt)
@@ -263,6 +266,7 @@ def scan(
     finished = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     db = ArtemisDB()
+    findings.extend(correlate_asset_cpes(db, assets))
     findings = enrich_findings_from_db(db, findings)
     if min_severity is not None:
         findings = [f for f in findings if SEVERITY_ORDER[f.severity] <= SEVERITY_ORDER[min_severity]]
@@ -325,6 +329,7 @@ def import_cmd(
 
     db = ArtemisDB()
     if enrich:
+        findings.extend(correlate_asset_cpes(db, assets))
         findings = enrich_findings_from_db(db, findings)
 
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -354,7 +359,7 @@ def import_cmd(
 def diff(
     baseline: str = typer.Argument(..., help="Baseline scan ID (in DB) or JSON report file path."),
     current: str = typer.Argument(..., help="Current scan ID (in DB) or JSON report file path."),
-    output_format: str = typer.Option("console", "-f", "--format", help="Output format: console | json | md."),
+    output_format: str = typer.Option("console", "-f", "--format", help="Output format: console | html | json | md."),
     output: Optional[Path] = typer.Option(None, "-o", "--output", help="Write diff output to a file."),
 ) -> None:
     """Compare two scans using stable finding hashes (new, persistent, remediated)."""
@@ -378,6 +383,11 @@ def diff(
 
     result = compute_scan_diff(base_rep, curr_rep)
     fmt = output_format.strip().lower()
+    if fmt == "html":
+        out_path = output or Path(f"diff-{result.baseline_id}-to-{result.current_id}.html")
+        write_diff_html(result, out_path)
+        console.print(f"[green]HTML diff report written:[/green] {out_path}")
+        return
     if fmt == "json":
         text = result.model_dump_json(indent=2)
         if output:
