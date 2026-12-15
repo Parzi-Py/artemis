@@ -148,6 +148,13 @@ artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.js
 artemis diff ./reports/ART-20261215-AAA111.json ./reports/ART-20261215-BBB222.json -f html -o ./diff.html
 ```
 
+> **Can `artemis diff` merge a previous XML file with a new scan?**  
+> **No.** `artemis diff` is strictly for **comparing** two scans over time (*New*, *Persistent*, and *Remediated* findings), not for merging assets and findings into a single unified report.  
+> If you already have ports, versions, and OS in an Nmap XML file and want to skip that phase:
+> 1. **Skip Nmap in `scan`:** `artemis scan -t https://target.com --exclude-plugins nmap-discovery,passive-ct -o ./reports`
+> 2. **Import your XML separately:** `artemis import --from nmap-xml scan.xml --enrich -o ./reports`  
+> *(Plain `.txt` files are not supported; use a structured format such as `nmap-xml`, `nuclei-jsonl`, `zap-json`, `burp-xml`, `sarif`, or `greenbone`.)*
+
 ---
 
 ### D. Managing & Installing Plugins (`artemis plugins`)
