@@ -78,6 +78,7 @@ Runs an assessment against authorized targets using selected plugins, enforces `
 - `--min-severity [critical|high|medium|low|info]`: Filter out findings below this severity.
 - `-f, --format TEXT`: Comma-separated output formats: `html`, `json`, `sarif`, `md`, `ocsf`, `jsonl`, `vex`, `dojo` [default: `html`].
 - `-o, --output-dir PATH`: Output directory for generated files [default: `./artemis-reports`].
+- `-n, --name TEXT`: Custom base filename for generated reports (defaults to `scan_id`).
 - `--title TEXT`: Custom report title [default: `Vulnerability Assessment Report`].
 - `--tlp TEXT`: TLP label: `CLEAR`, `GREEN`, `AMBER`, `AMBER+STRICT`, or `RED` [default: `AMBER`].
 - `--soc-annex`: Include Section 7 (SOC Observability Annex) in the HTML report.

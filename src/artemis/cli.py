@@ -103,18 +103,26 @@ def _parse_headers(raw_headers: list[str]) -> dict[str, str]:
     return parsed
 
 
-def _write_deliverables(report: ScanReport, formats_str: str, output_dir: Path) -> None:
+def _write_deliverables(
+    report: ScanReport,
+    formats_str: str,
+    output_dir: Path,
+    *,
+    name: str | None = None,
+) -> None:
     fmt_list = [f.strip().lower() for f in formats_str.split(",") if f.strip()]
-    scan_id = report.report.scan_id
+    base = Path(name).name if name else report.report.scan_id
+    if base.endswith((".html", ".json", ".sarif", ".md", ".jsonl", ".vex")):
+        base = Path(base).stem
     writers = {
-        "html": (f"{scan_id}.html", write_html, "HTML"),
-        "json": (f"{scan_id}.json", write_json, "JSON"),
-        "sarif": (f"{scan_id}.sarif", write_sarif, "SARIF 2.1.0"),
-        "md": (f"{scan_id}.md", write_markdown, "Markdown"),
-        "ocsf": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
-        "jsonl": (f"{scan_id}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
-        "vex": (f"{scan_id}.vex.json", write_openvex, "OpenVEX"),
-        "dojo": (f"{scan_id}.defectdojo.json", write_defectdojo, "DefectDojo JSON"),
+        "html": (f"{base}.html", write_html, "HTML"),
+        "json": (f"{base}.json", write_json, "JSON"),
+        "sarif": (f"{base}.sarif", write_sarif, "SARIF 2.1.0"),
+        "md": (f"{base}.md", write_markdown, "Markdown"),
+        "ocsf": (f"{base}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
+        "jsonl": (f"{base}.ocsf.jsonl", write_ocsf, "OCSF JSONL"),
+        "vex": (f"{base}.vex.json", write_openvex, "OpenVEX"),
+        "dojo": (f"{base}.defectdojo.json", write_defectdojo, "DefectDojo JSON"),
     }
     for fmt in fmt_list:
         entry = writers.get(fmt)
@@ -176,6 +184,7 @@ def scan(
     min_severity: Optional[Severity] = typer.Option(None, "--min-severity", rich_help_panel="Deliverables & CI/CD", help="Filter findings below this severity (critical|high|medium|low|info)."),
     formats: Optional[str] = typer.Option(None, "-f", "--format", rich_help_panel="Deliverables & CI/CD", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
     output_dir: Optional[Path] = typer.Option(None, "-o", "--output-dir", rich_help_panel="Deliverables & CI/CD", help="Directory for generated deliverables [default: ./artemis-reports]."),
+    name: Optional[str] = typer.Option(None, "-n", "--name", rich_help_panel="Deliverables & CI/CD", help="Custom base filename for output reports (defaults to scan_id)."),
     title: Optional[str] = typer.Option(None, "--title", rich_help_panel="Deliverables & CI/CD", help="Custom report title."),
     tlp: Optional[str] = typer.Option(None, "--tlp", rich_help_panel="Deliverables & CI/CD", help="TLP classification: CLEAR | GREEN | AMBER | AMBER+STRICT | RED [default: AMBER]."),
     soc_annex: bool = typer.Option(False, "--soc-annex", rich_help_panel="Deliverables & CI/CD", help="Include Section 7 (SOC Observability Annex) in HTML and SARIF outputs."),
@@ -211,6 +220,7 @@ def scan(
     eff_window = window or str(cfg.get("window", "Unspecified"))
     eff_formats = formats or str(cfg.get("format", "html"))
     eff_output_dir = output_dir or Path(str(cfg.get("output_dir", "./artemis-reports")))
+    eff_name = name or cfg.get("name")
     eff_title = title or str(cfg.get("title", "Vulnerability Assessment Report"))
     eff_tlp = (tlp or str(cfg.get("tlp", "AMBER"))).upper()
     eff_scan_type: Literal["connect", "syn"] = (
@@ -338,7 +348,7 @@ def scan(
     if json_stdout:
         typer.echo(render_json(report))
     else:
-        _write_deliverables(report, eff_formats, eff_output_dir)
+        _write_deliverables(report, eff_formats, eff_output_dir, name=eff_name)
         print_summary(report, console=console, verbose=eff_verbose, show_reason=eff_reason)
 
     if fail_on is not None:
@@ -360,6 +370,7 @@ def import_cmd(
     source_format: str = typer.Option(..., "--from", help=f"Source format: {' | '.join(SUPPORTED_IMPORT_FORMATS)}."),
     formats: str = typer.Option("html", "-f", "--format", help="Output formats (comma-separated): html,json,sarif,md,ocsf,jsonl,vex,dojo [default: html]."),
     output_dir: Path = typer.Option(Path("./artemis-reports"), "-o", "--output-dir", help="Directory for generated deliverables [default: ./artemis-reports]."),
+    name: Optional[str] = typer.Option(None, "-n", "--name", help="Custom base filename for output reports (defaults to scan_id)."),
     enrich: bool = typer.Option(False, "--enrich", help="Correlate imported assets/CVEs with local intel DB (cve_cache, KEV, EPSS, SSVC)."),
     vex: Optional[Path] = typer.Option(None, "--vex", help="Apply OpenVEX document to mark confirmed non-affected findings."),
     title: str = typer.Option("Imported Vulnerability Assessment Report", "--title", help="Custom report title."),
@@ -398,7 +409,7 @@ def import_cmd(
     if vex is not None and vex.is_file():
         apply_openvex(report, vex)
     db.save_scan(report)
-    _write_deliverables(report, formats, output_dir)
+    _write_deliverables(report, formats, output_dir, name=name)
     print_summary(report, console=console)
 
 

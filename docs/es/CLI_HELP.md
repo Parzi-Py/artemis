@@ -77,6 +77,7 @@ Realiza el descubrimiento y análisis usando los plugins seleccionados, aplica e
 - **`--min-severity NIVEL`**: Oculta hallazgos por debajo de la severidad indicada (`critical`, `high`, `medium`, `low`, `info`).
 - **`-f, --format FORMATOS`**: Formatos de salida separados por comas: `html`, `json`, `sarif`, `md`, `ocsf`, `jsonl`, `vex`, `dojo` *(por defecto: `html`)*.
 - **`-o, --output-dir CARPETA`**: Carpeta donde se guardan los archivos generados *(por defecto: `./artemis-reports`)*.
+- **`-n, --name NOMBRE`**: Nombre base personalizado para los archivos generados (por defecto usa el `scan_id`).
 - **`--title TEXTO`**: Título personalizado para el reporte.
 - **`--tlp NIVEL`**: Clasificación TLP: `CLEAR`, `GREEN`, `AMBER`, `AMBER+STRICT` o `RED` *(por defecto: `AMBER`)*.
 - **`--soc-annex`**: Incluye la Sección 7 (Anexo de Observabilidad SOC) en el reporte HTML y en SARIF.
