@@ -40,7 +40,7 @@ Artemis uses a **3-tier extensibility model** so analysts can add custom checks 
 
 ### Tier 1 — Python Plugins (`PluginBase`)
 Discovered automatically from two sources:
-1. **Standard Python Entry Points:** Third-party packages declaring `[project.entry-points."artemis.plugins"]` in `pyproject.toml` (installed via `pip` or `pipx inject artemis <pkg>`).
+1. **Standard Python Entry Points:** Third-party packages declaring `[project.entry-points."artemis.plugins"]` in `pyproject.toml` (installed via `pip` or `pipx inject artemis-vuln <pkg>`).
 2. **Local Drop-In Directory:** Standalone Python files placed in `~/.config/artemis/plugins/`.
 
 **Plugin Contract (Conceptual):**
@@ -118,14 +118,28 @@ Artemis maintains a **strictly local, encrypted operation log** (`~/.local/share
 
 ---
 
-## 8. Deliverable Architecture
+## 8. Execution Lifecycle (`artemis scan`)
+
+When an operator runs `artemis scan`, execution follows a deterministic 7-step pipeline:
+
+1. **Configuration & Profile Loading:** Merges optional `-c <yaml>` with CLI flags and loads the cadence/stealth profile (`passive`, `low-rate`, `standard`, `stealth-*`).
+2. **Scope Initialization (`ScopeGuard` + `NetworkGate`):** Parses targets and exclusions (`-x`), validates IPs/hostnames/CIDRs, and enforces DNS/redirect IP revalidation and rate limits.
+3. **Plugin Selection:** `PluginManager` filters built-in, `entry_points`, and drop-in plugins by `--plugins`, `--exclude-plugins`, `--allow-intrusive`, binary availability, and active/passive profile rules.
+4. **Discovery & URL Derivation:** `passive-ct` and `nmap-discovery` (Stage 1 ports/versions/CPE/OS; Stage 2 safe NSE scripts skipping `tcpwrapped`) populate `ScanContext.discovered_assets`. `collect_web_urls()` automatically derives `http(s)://` URLs from open web ports so `web-fp`, `tls-adapter`, `http-rules`, and `nuclei` run seamlessly.
+5. **Asset Merging & Intelligence Correlation:** `_merge_asset()` combines attributes without overwriting OS/services/CPEs. Discovered CPEs and service versions are correlated against `cve_cache` / NVD API 2.0 (unless `--no-nvd`), CISA KEV, FIRST EPSS, Debian backports, and `advisory-correlator`.
+6. **Prioritization, Redaction & Storage:** `ssvc.py` assigns `Act`/`Attend`/`Track*`/`Track`, `redaction.py` masks secrets, `db.py` persists the scan (`0700`/`0600`), and `LocalAuditLog` records minimal non-attributable operation events.
+7. **Deliverables & Optional AI Triage:** Renders requested formats (`html` default, `json`, `sarif`, `md`, `ocsf`, `vex`, `dojo`) and optionally runs `AIClient` defensive triage (`--ai-provider`).
+
+---
+
+## 9. Deliverable Architecture
 
 - **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**. Also includes a formal HTML comparison report (`diff_formal.html.j2`) for `artemis diff`.
 - **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX), and `dojo` (DefectDojo Generic Findings JSON), selectable via `--format html,sarif,dojo`, plus `*.ai-analysis.md` for optional AI defensive triage output.
 
 ---
 
-## 9. Directory Layout
+## 10. Directory Layout
 
 ```text
 artemis/

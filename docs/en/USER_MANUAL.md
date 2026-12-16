@@ -4,6 +4,26 @@
 
 ---
 
+## 0. What Artemis Does & How a Scan Flows (Start Here)
+
+If this is your first time using Artemis, think of it as an **orchestrator, normalizer, and intelligence correlator** rather than a replacement for Nmap or Nuclei:
+
+1. **Scope & Cadence Control (`NetworkGate`):** Validates every IP/domain/CIDR, excludes out-of-scope hosts (`-x`), and applies your chosen speed/stealth profile (`-p`).
+2. **Discovery (`passive-ct`, `nmap-discovery`, `web-fp`):**
+   - Runs **Nmap `-sV` automatically** (do not pass `-sV`) to find open ports, service versions, CPEs, and optionally OS (`--os-detect`).
+   - Automatically derives `http://` and `https://` URLs from discovered web ports (or from explicit URLs in `-t`) so `web-fp`, `tls-adapter`, `http-rules`, and `nuclei` can test them.
+3. **Intelligence & Prioritization:** Cross-references discovered CPEs, service banners, and Debian/Ubuntu packages against **NVD 2.0**, **CISA KEV**, **FIRST EPSS**, **Debian Security Tracker**, and local offline advisories (`advisory-correlator`), assigning **SSVC** actions (`Act`, `Attend`, `Track*`, `Track`).
+4. **Unified Deliverables (+ Optional AI Triage):** Saves the scan to a protected local SQLite DB (`0700`/`0600`) and writes a self-contained formal HTML report (plus optional `json`, `sarif`, `md`, `ocsf`, `vex`, `dojo`, or `ai-analyze`).
+
+### First Scan in 3 Steps
+```bash
+artemis update-db                                              # 1. Sync KEV/EPSS/Debian intel once
+artemis scan -t http://127.0.0.1:3000 -o ./reports -n lab1     # 2. Scan target (HTML saved in ./reports/lab1.html)
+xdg-open ./reports/lab1.html                                   # 3. Open the formal report
+```
+
+---
+
 ## 1. Prerequisites & Installation (Kali Linux)
 
 ### Requirements
@@ -185,8 +205,8 @@ artemis plugins validate
 2. **Packaged Python Plugins (`entry_points`):**
    Install third-party packages that expose the `artemis.plugins` entry point:
    ```bash
-   # If Artemis was installed globally with pipx:
-   pipx inject artemis artemis-plugin-example
+   # If Artemis was installed globally with pipx (package name is artemis-vuln):
+   pipx inject artemis-vuln artemis-plugin-example
 
    # If running inside a virtual environment (.venv):
    .venv/bin/pip install artemis-plugin-example
@@ -300,13 +320,26 @@ Artemis integrates directly with standard Kali Linux security tools:
 
 ---
 
-## 8. Common Mistakes & How to Avoid Them
+## 8. Common Mistakes & Pentester FAQ
 
 | Mistake | Why it fails | Correct usage |
 | :--- | :--- | :--- |
 | Passing a filename to `-o` (`-o ./ual/report.html`) | `-o` is `--output-dir` (a **folder**), not a filename. | Use `-o` for the folder and `-n` for the filename:<br>`artemis scan -t 10.0.0.1 -o ./ual -n report` |
 | Using `-p` for ports (`-p 80,443`) | Unlike Nmap, `-p` in Artemis is `--profile`. | Use `--ports`:<br>`artemis scan -t 10.0.0.1 -p standard --ports 80,443` |
-| Expecting web/TLS checks on bare IPs (`-t 10.0.0.1`) | `http-rules`, `tls-adapter`, `nuclei`, and `web-fp` only run on `http://` or `https://` targets. | Include the URL scheme:<br>`artemis scan -t https://10.0.0.1` |
-| Running `--scan-type syn` without `sudo` | SYN scans (`-sS`) require raw socket privileges. | Run with `sudo` or use default `connect` (`-sT`). |
+| Passing raw Nmap `-sV` flag | Artemis already runs `-sV` automatically inside `nmap-discovery`. | Omit `-sV`; use `--ports`, `--top-ports`, `--os-detect`, `--nmap-scripts`. |
+| Running `--scan-type syn` or `--os-detect` without `sudo` | SYN (`-sS`) and OS (`-O`) scans require raw socket privileges. | Run with `sudo $(which artemis) scan ...` (or use default `connect`). |
 | Copying `<SCAN_ID>` literally in `zsh` (`diff <ID1> <ID2>`) | `zsh` treats `<` and `>` as shell redirections. | Replace with real IDs or `.json` paths without `< >`:<br>`artemis diff ./reports/a.json ./reports/b.json -f html -o ./diff.html` |
 | Global `artemis` misses new flags after `git pull` | `pipx` keeps an isolated copy until reinstalled. | Refresh the global binary after pulling:<br>`git pull origin main && pipx install --force .` |
+
+### Frequently Asked Questions (First-Time Pentesters)
+
+- **Where are reports saved if I omit `-o`?**  
+  In `./artemis-reports/<scan_id>.<ext>` inside your current working directory.
+- **Do I have to pass `http://` or `https://` in `-t`, or can I pass a bare IP/domain?**  
+  Both work. If you pass a bare IP/domain (`-t 10.0.0.1`), `nmap-discovery` runs first and Artemis automatically derives `http(s)://` URLs from any open web ports it finds. Passing `-t https://10.0.0.1` directly ensures web/TLS plugins (`http-rules`, `tls-adapter`, `web-fp`, `nuclei`) run even if Nmap is skipped or timed out.
+- **Why did my scan show `0 findings` or items in `Controls Not Tested`?**  
+  Common causes: (1) a required Kali binary (`nmap`, `nuclei`, `whatweb`) is not installed (check `artemis plugins list`), (2) you used `-p passive` (which blocks all active probes), (3) `crt.sh` returned `404` for an internal/non-TLS host, or (4) a firewall tarpit (`tcpwrapped`) caused Nmap/Nuclei to hit the 300s timeout (in Stage 2, Artemis skips `tcpwrapped` ports for NSE scripts and preserves Stage 1 port/version results).
+- **Why are CVEs/CVSS missing or slow to look up?**  
+  Run `artemis update-db` first to populate KEV/EPSS/Debian locally, and set `ARTEMIS_NVD_API_KEY` to avoid NVD API 2.0 public rate limits (or pass `--no-nvd` for offline/cache-only correlation).
+- **What is the difference between `advisory-correlator` and `ai-analyze`?**  
+  `advisory-correlator` runs 100% locally/offline against KEV, EPSS, and `~/.config/artemis/advisories/*.yaml`. `ai-analyze` (or `--ai-provider`) sends a redacted JSON summary over HTTPS to Gemini, Claude, or DeepSeek using your session's API key.

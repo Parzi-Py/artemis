@@ -40,7 +40,7 @@ Artemis emplea un **modelo de extensibilidad en 3 niveles** para sumar nuevos co
 
 ### Nivel 1 — Plugins en Python (`PluginBase`)
 Descubrimiento automático desde dos fuentes:
-1. **Entry Points estándar de Python:** Paquetes externos que declaren `[project.entry-points."artemis.plugins"]` en `pyproject.toml` (instalables con `pip` o `pipx inject artemis <paquete>`).
+1. **Entry Points estándar de Python:** Paquetes externos que declaren `[project.entry-points."artemis.plugins"]` en `pyproject.toml` (instalables con `pip` o `pipx inject artemis-vuln <paquete>`).
 2. **Carpeta local *drop-in*:** Archivos Python independientes ubicados en `~/.config/artemis/plugins/`.
 
 **Contrato mínimo de un plugin:**
@@ -118,14 +118,28 @@ El módulo `src/artemis/core/ai_client.py` implementa un cliente unificado (`AIC
 
 ---
 
-## 8. Arquitectura de Entregables
+## 8. Ciclo de Ejecución Paso a Paso (`artemis scan`)
+
+Cuando un operador ejecuta `artemis scan`, el flujo sigue un pipeline determinista de 7 pasos:
+
+1. **Carga de configuración y perfil:** Combina el archivo opcional `-c <yaml>` con las banderas CLI y carga el perfil de cadencia/sigilo (`passive`, `low-rate`, `standard`, `stealth-*`).
+2. **Inicialización de alcance (`ScopeGuard` + `NetworkGate`):** Valida objetivos y exclusiones (`-x`), aplica revalidación de IP en DNS/redirecciones y configura límites de tasa.
+3. **Selección de plugins:** `PluginManager` filtra plugins integrados, `entry_points` y *drop-in* según `--plugins`, `--exclude-plugins`, `--allow-intrusive`, binarios disponibles y reglas del perfil activo/pasivo.
+4. **Descubrimiento y derivación de URLs:** `passive-ct` y `nmap-discovery` (etapa 1: puertos/versiones/CPE/SO; etapa 2: scripts NSE seguros omitiendo `tcpwrapped`) pueblan `ScanContext.discovered_assets`. `collect_web_urls()` deriva automáticamente URLs `http(s)://` de los puertos web abiertos para ejecutar `web-fp`, `tls-adapter`, `http-rules` y `nuclei`.
+5. **Fusión de activos y correlación de inteligencia:** `_merge_asset()` combina atributos sin sobrescribir SO/servicios/CPEs. Los CPEs y versiones detectadas se correlacionan contra `cve_cache` / NVD API 2.0 (salvo `--no-nvd`), CISA KEV, FIRST EPSS, *backports* de Debian y `advisory-correlator`.
+6. **Priorización, redacción y almacenamiento:** `ssvc.py` asigna `Act`/`Attend`/`Track*`/`Track`, `redaction.py` enmascara secretos, `db.py` guarda el escaneo (`0700`/`0600`) y `LocalAuditLog` registra eventos mínimos no atribuibles.
+7. **Entregables y triaje IA opcional:** Genera los formatos solicitados (`html` por defecto, `json`, `sarif`, `md`, `ocsf`, `vex`, `dojo`) y opcionalmente ejecuta el triaje defensivo con `AIClient` (`--ai-provider`).
+
+---
+
+## 9. Arquitectura de Entregables
 
 - **Entregable principal (`html`):** Reporte HTML formal de estética ejecutiva (`report_formal.html.j2`) con títulos serif, cuerpo sans-serif tabular, navegación e insignias rectangulares sobrias, CSP estricta (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, enlaces estrictamente HTTPS, soporte de impresión PDF (`@media print`) y **Anexo opcional de Observabilidad SOC**. También incluye plantilla formal para comparativas `diff` (`diff_formal.html.j2`).
 - **Entregables secundarios:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX), `dojo` (DefectDojo Generic Findings JSON) seleccionables mediante `--format html,sarif,dojo`, además de `*.ai-analysis.md` para el informe opcional de triaje defensivo con IA.
 
 ---
 
-## 9. Estructura de Directorios
+## 10. Estructura de Directorios
 
 ```text
 artemis/

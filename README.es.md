@@ -26,17 +26,24 @@ pip install -e ".[dev]"
 pytest
 ```
 
-### Inicio rápido
+### Inicio rápido (3 pasos)
 ```bash
+# 1. Ver plugins disponibles y estado de binarios instalados
 artemis plugins list
+
+# 2. Descargar inteligencia CISA KEV, FIRST EPSS y Debian Security Tracker (una vez / periódicamente)
 artemis update-db
-artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
+
+# 3. Ejecutar tu primer escaneo (carpeta por defecto: ./artemis-reports/<scan_id>.html)
+artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports -n local-lab
 ```
+
+> **Cómo funciona en 30 segundos:** Artemis ejecuta primero el descubrimiento seguro (Nmap `-sV` + OS/UDP opcional, `crt.sh`/DNS pasivo), deriva automáticamente URLs web de los puertos HTTP/HTTPS abiertos para lanzar `web-fp`, `tls-adapter`, `http-rules` y `nuclei`, enriquece los CPEs y versiones detectadas con NVD 2.0, KEV, EPSS, *backports* de Debian y boletines offline, y genera un único reporte formal consolidado.
 
 ### Instalación de plugins
 - **Plugins Python *drop-in*:** copia archivos `.py` en `~/.config/artemis/plugins/` y ejecuta `artemis plugins validate`.
-- **Plugins empaquetados (`entry_points`):** `pipx inject artemis <paquete>` (o `.venv/bin/pip install <paquete>`).
-- **Plantillas Nuclei y reglas YAML propias:** colócalas en `~/.config/artemis/nuclei-templates/` o `~/.config/artemis/rules/`.
+- **Plugins empaquetados (`entry_points`):** `pipx inject artemis-vuln <paquete>` (o `.venv/bin/pip install <paquete>`).
+- **Plantillas Nuclei, reglas y boletines propios:** colócalos en `~/.config/artemis/nuclei-templates/`, `~/.config/artemis/rules/` o `~/.config/artemis/advisories/`.
 - **Binarios opcionales en Kali:** `sudo apt install -y nmap nuclei testssl.sh whatweb wafw00f`.
 
 ---
@@ -48,7 +55,7 @@ artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
   - **Descubrimiento y análisis:** Nmap (`-oX`), Nuclei (`-jsonl` + plantillas YAML personalizadas), `testssl.sh` / `sslyze`, `whatweb` / `wafw00f` y reglas YAML propias de configuración.
   - **Importadores:** Ingiere resultados de Nmap XML, Nuclei JSONL, testssl JSON, OWASP ZAP JSON, Burp XML, SARIF 2.1.0 y Greenbone/OpenVAS (`python-gvm`).
 - **Inteligencia consciente de *backports*:** Combina los **Security Trackers de Debian/Ubuntu** (con semántica de versiones Debian) con **NVD API 2.0**, **CVE List V5**, **OSV.dev**, **CISA KEV** y **FIRST EPSS**, separando severidad de confianza.
-- **Priorización SSVC y VEX:** Matriz de decisión explícita (SSVC) y soporte **OpenVEX** para documentar falsos positivos confirmados (`not_affected`).
+- **Priorización SSVC, VEX y triaje IA:** Matriz de decisión explícita (SSVC), soporte **OpenVEX** para documentar falsos positivos confirmados (`not_affected`), `advisory-correlator` offline y triaje defensivo opcional con IA usando credenciales locales (`artemis ai-analyze` para Gemini, Claude y DeepSeek con redacción automática de secretos).
 - **Perfiles de cadencia y sigilo:** Perfiles YAML integrados (`passive`, `low-rate`, `standard`, `stealth-low`, `stealth-mid`, `stealth-high`) que controlan concurrencia, límite de peticiones, jitter, timing de Nmap, decoys y rotación de User-Agent. Los perfiles de sigilo están orientados a **ejercicios de detección SOC/Blue Team**.
 - **Entregables ejecutivos y técnicos:**
   - **Entregable principal:** Reporte HTML formal autocontenido (CSP estricta, `autoescape=True`, listo para imprimir a PDF, sin dependencias externas).
@@ -80,4 +87,4 @@ artemis scan -t http://127.0.0.1:3000 -p standard -f html,json -o ./reports
 
 ## Estado del proyecto
 
-**Etapa actual:** Arquitectura, especificaciones y documentación completadas. Listo para iniciar la implementación de la **Fase 1 (MVP)**.
+**Etapa actual:** Fases 1–4 implementadas (CLI, `NetworkGate`, Nmap en 2 etapas + correlación CPE/CVE, inteligencia KEV/EPSS/*backports* Debian, SSVC/OpenVEX, entregables HTML/SARIF/OCSF/DefectDojo, `diff`, `advisory-correlator` y `ai-analyze` defensivo). Verificado en Kali Linux (`pytest`).
