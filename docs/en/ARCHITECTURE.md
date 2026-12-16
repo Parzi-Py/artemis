@@ -20,15 +20,18 @@ flowchart TD
     A["CLI (artemis) + YAML Profiles (passive / low-rate / standard / stealth-low / stealth-mid / stealth-high)"] --> B["NetworkGate (Scope Guard + DNS/Redirect Check + Rate Limiter)"]
     B --> C["Plugin Manager (entry_points + ~/.config/artemis/plugins/)"]
     C --> C1["Discovery: crt.sh, DNS, Nmap (-oX), whatweb/wafw00f"]
-    C --> C2["Analyzers: Nuclei (-jsonl), testssl/sslyze, YAML Rules, Auth Mode"]
+    C --> C2["Analyzers: Nuclei (-jsonl), testssl/ssl, YAML Rules, Auth SSH, Advisory Correlator"]
     C --> C3["Importers: Nmap XML, Nuclei JSONL, ZAP, Burp, SARIF, Greenbone"]
     C1 & C2 & C3 --> D["Normalizer (Asset / Finding / NotTested + schema_version)"]
-    D --> E["Local Intelligence Engine (SQLite / SQLCipher)"]
+    D --> E["Local Intelligence Engine (SQLite)"]
     E --> E1["Debian/Ubuntu Security Trackers + dpkg Version Semantics"]
-    E --> E2["NVD 2.0 + CVE List V5 + OSV.dev + CISA KEV + FIRST EPSS"]
+    E --> E2["NVD 2.0 + CVE List V5 + OSV.dev + CISA KEV + FIRST EPSS + Offline Advisories"]
     E1 & E2 --> F["Decision Engine (SSVC) + Confidence Scoring + OpenVEX"]
-    F --> G["Protected Storage (Encrypted DB + Local Deconfliction Log + Hash Diff)"]
-    G --> H["Exporters: Formal HTML (Primary), JSON, SARIF 2.1.0, MD, OCSF, VEX"]
+    F --> G["Protected Storage (Local DB + Secret Redaction + Hash Diff)"]
+    G --> H["Exporters: Formal HTML (Primary), JSON, SARIF 2.1.0, MD, OCSF, VEX, DefectDojo"]
+    G --> I["Optional Defensive AI Triage (AIClient: Gemini / Claude / DeepSeek with prior redaction)"]
+```
+
 ---
 
 ## 3. Extensible Plugin & Compatibility Architecture
@@ -55,6 +58,7 @@ Discovered automatically from two sources:
 | **Nuclei YAML Templates** | Executed via `nuclei_adapter` (`-jsonl`), excluding intrusive tags by default. | `~/.config/artemis/nuclei-templates/` |
 | **Nmap NSE Scripts** | Executed via `nmap_adapter` (`-oX`) with safe-category allowlisting. | `~/.config/artemis/nse/` or `--nmap-scripts` |
 | **Custom YAML Config Rules** | Native declarative rules for HTTP security headers, cookies, and policies. | `~/.config/artemis/rules/*.yaml` |
+| **Offline Advisory Catalogs** | Strictly read-only passive correlation (`advisory-correlator`) against discovered CVEs/CPEs, KEV, and EPSS thresholds without active traffic or exploit execution. | `~/.config/artemis/advisories/*.{json,yaml}` |
 | **External Scanner Reports** | Importer plugins ingesting Nmap XML, Nuclei JSONL, testssl JSON, OWASP ZAP JSON, Burp XML, SARIF 2.1.0, and Greenbone (`python-gvm`). | `artemis import --from <format> <file>` |
 
 ### Tier 3 — Plugin Lifecycle & Verification
@@ -84,9 +88,9 @@ Every plugin emits strongly typed records (`schema_version` included for forward
 | **NVD API 2.0** | CVSS scores, CPE mappings, descriptions | API key via env var (`ARTEMIS_NVD_API_KEY`); missing CVSS ≠ no risk. |
 | **CVE List V5** | Canonical CVE metadata | Authoritative fallback and enrichment. |
 | **OSV.dev** | Ecosystem package vulnerabilities | Queried in batches (`querybatch`). |
-| **CISA KEV** | Confirmed active exploitation | Conditionally cached locally. |
-| **FIRST EPSS** | 30-day exploitation probability | Combined with CVSS and KEV in SSVC decision table. |
-| **Exploit-DB** | Offline reference only | Metadata cross-reference; no exploit execution. |
+| **CISA KEV** | Confirmed active exploitation | Conditionally cached locally and cross-referenced in `advisory-correlator` (`SSVC = Act`). |
+| **FIRST EPSS** | 30-day exploitation probability | Combined with CVSS and KEV in SSVC and high-probability alerting (`EPSS >= 0.50`) in `advisory-correlator`. |
+| **Offline Advisories / References** | Passive metadata correlation only | Read-only cross-reference (`src/artemis/plugins/exploit_adapter.py` → `AdvisoryCorrelatorPlugin`) with HTTPS references and SOC observability guidance; no RPC connection or exploit execution. |
 
 **Separation of Severity and Confidence:** Low-confidence findings (e.g., banner-only match without backport confirmation) are flagged as `verify` for manual review—never silently downgraded.
 
@@ -103,14 +107,25 @@ Artemis maintains a **strictly local, encrypted operation log** (`~/.local/share
 
 ---
 
-## 7. Deliverable Architecture
+## 7. AI-Assisted Defensive Triage (`AIClient`)
 
-- **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**. Also includes a formal HTML comparison report (`diff_formal.html.j2`) for `artemis diff`.
-- **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX), and `dojo` (DefectDojo Generic Findings JSON), selectable via `--format html,sarif,dojo`.
+`src/artemis/core/ai_client.py` implements a unified client (`AIClient`) for post-scan defensive triage (`artemis ai-analyze` or `--ai-provider` in `artemis scan`), supporting **Google Gemini**, **Anthropic Claude**, and **DeepSeek**:
+
+- **Strictly local credentials:** API keys are read exclusively from session environment variables (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `DEEPSEEK_API_KEY`). They are never stored in SQLite, YAML configs, or local logs.
+- **In-transit and error key protection:** All requests use HTTPS with mandatory TLS verification and send API keys exclusively via HTTP headers (`x-goog-api-key`, `x-api-key`, or `Authorization: Bearer`), never in URL query parameters. HTTP error messages are sanitized before display.
+- **Pre-transmission sanitization & redaction:** Before serialization, `AIClient._sanitize_report` strips operator attribution fields (`operator`, `auth_id`) and applies `redact_text` (`src/artemis/storage/redaction.py`) to mask Bearer/Basic tokens, cookies, and secrets.
+- **Defensive-only framing:** The structured prompt requests false-positive analysis (accounting for distro backports and confidence), SSVC/KEV/EPSS risk prioritization, non-destructive verification steps, concrete remediation, and `NOT_TESTED` / `VERIFY` warnings.
 
 ---
 
-## 7. Directory Layout
+## 8. Deliverable Architecture
+
+- **Primary Deliverable (`html`):** Formal, executive-grade dark-slate HTML report (`report_formal.html.j2`) with serif headings, clean tabular sans-serif body, rectangular navigation/badges, strict CSP (`default-src 'none'; style-src 'unsafe-inline'`), `autoescape=True`, HTTPS-only link rendering, print-friendly light theme (`@media print`), and an optional **SOC Observability Annex**. Also includes a formal HTML comparison report (`diff_formal.html.j2`) for `artemis diff`.
+- **Secondary Deliverables:** `json`, `jsonl`, `sarif` (2.1.0), `md`, `ocsf`, `vex` (OpenVEX), and `dojo` (DefectDojo Generic Findings JSON), selectable via `--format html,sarif,dojo`, plus `*.ai-analysis.md` for optional AI defensive triage output.
+
+---
+
+## 9. Directory Layout
 
 ```text
 artemis/
@@ -125,11 +140,12 @@ artemis/
     ├── models.py                   # Pydantic data models
     ├── network_gate.py             # ScopeGuard + DNS/redirect validation + rate limiter
     ├── plugin_manager.py           # Entry-point & drop-in plugin loader
-    ├── profiles/                   # Built-in YAML cadence profiles (passive, low-rate, standard)
+    ├── core/                       # Encrypted LocalAuditLog (audit.py) + AI client (ai_client.py)
+    ├── profiles/                   # Built-in YAML cadence profiles (passive, low-rate, standard, stealth-*)
     ├── rules/                      # Built-in YAML configuration rules (package data)
-    ├── plugins/                    # Built-in plugins & external tool adapters + importers
+    ├── plugins/                    # Built-in plugins, tool adapters, passive correlator & importers
     ├── intel/                      # Local DB sync, Debian/Ubuntu tracker, NVD/OSV/KEV/EPSS
     ├── decision/                   # SSVC prioritization & OpenVEX filtering
-    ├── storage/                    # Encrypted SQLite/SQLCipher, hash diff, secret redaction
-    └── reporting/                  # Formal HTML template (primary) + JSON/SARIF/MD/OCSF/Console
+    ├── storage/                    # Protected SQLite, hash diff, secret redaction
+    └── reporting/                  # Formal HTML template (primary) + JSON/SARIF/MD/OCSF/Dojo/Console
 ```

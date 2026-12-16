@@ -13,6 +13,7 @@ import yaml
 
 from artemis.plugins.auth_ssh_adapter import AuthSshPlugin
 from artemis.plugins.base import PluginBase
+from artemis.plugins.exploit_adapter import AdvisoryCorrelatorPlugin
 from artemis.plugins.http_rules import HttpRulesPlugin
 from artemis.plugins.nmap_adapter import NmapAdapterPlugin
 from artemis.plugins.nuclei_adapter import NucleiAdapterPlugin
@@ -28,6 +29,7 @@ BUILTIN_PLUGINS: list[type[PluginBase]] = [
     HttpRulesPlugin,
     NucleiAdapterPlugin,
     AuthSshPlugin,
+    AdvisoryCorrelatorPlugin,
 ]
 
 

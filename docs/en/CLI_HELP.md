@@ -19,6 +19,7 @@ Options:
 
 Commands:
   scan        Run a vulnerability assessment against authorized targets.
+  ai-analyze  Run local-credentialed defensive AI triage over an Artemis JSON report.
   import      Import external scanner reports into Artemis and generate deliverables.
   diff        Compare two scans using stable finding hashes (new, persistent, remediated).
   plugins     List, inspect, or validate built-in and external plugins.
@@ -73,6 +74,7 @@ Runs an assessment against authorized targets using selected plugins, enforces `
 - `--proxy TEXT`: Route HTTP traffic through a proxy (e.g., `http://127.0.0.1:8080` for Burp/ZAP).
 - `-k, --insecure`: Allow self-signed TLS certificates in HTTP checks.
 - `--no-dns-resolve`: Skip DNS IP revalidation in `ScopeGuard`.
+- `--no-nvd`: Skip live NVD 2.0 API lookup for discovered CPEs (use local cache only).
 
 ### Output, Filtering & CI Options
 - `--min-severity [critical|high|medium|low|info]`: Filter out findings below this severity.
@@ -86,6 +88,12 @@ Runs an assessment against authorized targets using selected plugins, enforces `
 - `--json-stdout`: Print clean JSON report to `stdout` (suppresses formatted console output).
 - `--fail-on [critical|high|medium|low|info]`: Exit with code `1` if any finding meets or exceeds this severity.
 - `--config PATH`: Custom configuration directory [default: `~/.config/artemis`].
+
+### AI Defensive Triage (Local Credentials)
+- `--ai-provider TEXT`: AI analysis provider: `gemini`, `claude`, or `deepseek` (reads `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `DEEPSEEK_API_KEY`).
+- `--ai-model TEXT`: Override default AI model name for `--ai-provider`.
+- `--ai-prompt TEXT`: Custom prompt for defensive triage of the generated report.
+- `--ai-output PATH`: Custom output path for AI triage Markdown [default: `<output-dir>/<name>.ai-analysis.md`].
 
 ---
 
@@ -130,3 +138,15 @@ Manages built-in plugins, Python `entry_points`, and `~/.config/artemis/` drop-i
 - `artemis export-db OUTPUT_BUNDLE`: Packages `artemis.db` into a `.tar.gz` archive with a companion `.sha256` manifest for offline transfer.
 - `artemis import-db INPUT_BUNDLE`: Verifies the `.sha256` manifest and imports an offline database bundle.
 - `artemis purge [--older-than 30] [--all]`: Deletes stored scan records from `artemis.db` older than `N` days (or all records with `--all`).
+
+---
+
+## 7. `artemis ai-analyze -h`
+
+Runs defensive AI triage over an existing Artemis JSON report using local session credentials (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, or `DEEPSEEK_API_KEY`). Strips operator metadata (`operator`, `auth_id`) and redacts tokens/secrets before transmission.
+
+- `REPORT`: Path to an Artemis JSON report file.
+- `--provider TEXT` *(required)*: AI provider: `gemini`, `claude`, or `deepseek`.
+- `--model TEXT`: Override default model name.
+- `--prompt TEXT`: Defensive triage prompt (false-positive analysis, SSVC/KEV/EPSS prioritization, and remediation steps).
+- `-o, --output PATH`: Output Markdown file path [default: `<report>.ai-analysis.md`].

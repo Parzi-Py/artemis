@@ -19,6 +19,7 @@ Uso: artemis [OPCIONES] COMANDO [ARGUMENTOS]...
 | Comando | Qué hace |
 | :--- | :--- |
 | `scan` | Ejecuta un análisis de vulnerabilidades sobre objetivos autorizados, correlaciona con la base de inteligencia local y genera los reportes. |
+| `ai-analyze` | Ejecuta triaje defensivo asistido por IA sobre un reporte JSON existente (con redacción previa de credenciales). |
 | `import` | Importa reportes de herramientas externas (Nmap, Nuclei, testssl, ZAP, Burp, SARIF, Greenbone) y los unifica en los formatos de Artemis. |
 | `diff` | Compara dos escaneos mediante hashes estables para identificar hallazgos **nuevos**, **persistentes** y **remediados**. |
 | `plugins` | Lista, inspecciona o valida plugins integrados, paquetes instalados y archivos locales en `~/.config/artemis/`. |
@@ -72,6 +73,7 @@ Realiza el descubrimiento y análisis usando los plugins seleccionados, aplica e
 - **`--proxy URL`**: Enruta el tráfico HTTP a través de un proxy (ej. `http://127.0.0.1:8080` para Burp Suite u OWASP ZAP).
 - **`-k, --insecure`**: Acepta certificados TLS autofirmados o inválidos en comprobaciones HTTP.
 - **`--no-dns-resolve`**: Omite la revalidación DNS en `ScopeGuard`.
+- **`--no-nvd`**: Omite consultas en vivo a la API NVD 2.0 para los CPE descubiertos (usa únicamente el caché local).
 
 ### Entregables, filtrado y CI/CD
 - **`--min-severity NIVEL`**: Oculta hallazgos por debajo de la severidad indicada (`critical`, `high`, `medium`, `low`, `info`).
@@ -85,6 +87,12 @@ Realiza el descubrimiento y análisis usando los plugins seleccionados, aplica e
 - **`--json-stdout`**: Imprime únicamente el JSON limpio por salida estándar (ideal para scripts).
 - **`--fail-on NIVEL`**: Devuelve código de salida `1` si hay hallazgos iguales o mayores a ese nivel.
 - **`--config RUTA`**: Directorio de configuración personalizado *(por defecto: `~/.config/artemis`)*.
+
+### Triaje defensivo con IA (credenciales locales)
+- **`--ai-provider PROVEEDOR`**: Proveedor de IA para analizar el reporte generado: `gemini`, `claude` o `deepseek` (lee `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` o `DEEPSEEK_API_KEY` del entorno local).
+- **`--ai-model MODELO`**: Sobrescribe el modelo por defecto del proveedor seleccionado.
+- **`--ai-prompt TEXTO`**: Prompt personalizado enviado junto al reporte JSON saneado.
+- **`--ai-output RUTA`**: Ruta de salida personalizada para el Markdown de triaje IA *(por defecto: `<output-dir>/<name>.ai-analysis.md`)*.
 
 ---
 
@@ -129,3 +137,15 @@ Administra los plugins integrados, los paquetes externos y los módulos locales 
 - **`artemis export-db ARCHIVO.tar.gz`**: Exporta la base de datos local junto con su manifiesto `.sha256` para llevarla a un equipo sin internet.
 - **`artemis import-db ARCHIVO.tar.gz`**: Verifica el hash `.sha256` e importa el paquete de inteligencia en el equipo local.
 - **`artemis purge [--older-than 30] [--all]`**: Borra de la base local los escaneos con más de `N` días de antigüedad (o todos si se usa `--all`).
+
+---
+
+## 7. `artemis ai-analyze` — Triaje defensivo asistido por IA
+
+Analiza un reporte JSON generado previamente por Artemis usando credenciales locales (`GEMINI_API_KEY`, `ANTHROPIC_API_KEY` o `DEEPSEEK_API_KEY`). Antes de enviar el contenido, elimina metadatos del operador (`operator`, `auth_id`) y enmascara tokens/credenciales con `redact_text`.
+
+- **`REPORT`**: Ruta al archivo `.json` del reporte de Artemis.
+- **`--provider PROVEEDOR`** *(obligatorio)*: `gemini`, `claude` o `deepseek`.
+- **`--model MODELO`**: Sobrescribe el modelo por defecto del proveedor.
+- **`--prompt TEXTO`**: Prompt de análisis defensivo (descarte de falsos positivos, priorización SSVC/KEV/EPSS y pasos de remediación).
+- **`-o, --output RUTA`**: Ruta del archivo Markdown de salida *(por defecto: `<reporte>.ai-analysis.md`)*.

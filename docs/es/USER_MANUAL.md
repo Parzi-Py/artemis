@@ -10,7 +10,7 @@
 - **Sistema operativo:** Kali Linux (o cualquier distribución basada en Debian/Ubuntu).
 - **Python:** 3.11 o superior.
 - **Plugins integrados y binarios opcionales:**
-  - `passive-ct` (Python puro), `http-rules` (Python puro), `tls-adapter` (usa `testssl.sh`/`testssl` si está instalado, y si no, usa un fallback nativo con el módulo `ssl` de Python).
+  - `passive-ct` (Python puro), `http-rules` (Python puro), `advisory-correlator` (Python puro; correlación pasiva offline contra KEV, EPSS y boletines locales), `tls-adapter` (usa `testssl.sh`/`testssl` si está instalado, y si no, usa un fallback nativo con el módulo `ssl` de Python).
   - `nmap-discovery` (`nmap`), `web-fp` (`whatweb`, `wafw00f`), `nuclei` (`nuclei`), `auth-ssh` (`ssh`).
   - Si falta algún binario opcional, Artemis registra el control como `NOT_TESTED` sin detener el escaneo.
 
@@ -34,6 +34,11 @@ pytest
 ```bash
 export ARTEMIS_NVD_API_KEY="tu-api-key-de-nvd"
 export ARTEMIS_AUDIT_KEY="tu-clave-fernet-base64"
+
+# Proveedores opcionales para triaje defensivo con IA (solo sesión local)
+export GEMINI_API_KEY="tu-api-key-de-gemini"
+export ANTHROPIC_API_KEY="tu-api-key-de-anthropic"
+export DEEPSEEK_API_KEY="tu-api-key-de-deepseek"
 ```
 
 ---
@@ -59,7 +64,8 @@ Artemis incluye seis perfiles YAML en `src/artemis/profiles/` (puedes sobrescrib
 | :--- | :--- | :--- |
 | **Ayuda general** | `artemis -h` | Muestra capacidades, lista de comandos, códigos de salida y ejemplos rápidos. |
 | **Versión** | `artemis -v` | Imprime la versión de Artemis y la versión del esquema de datos. |
-| **Escanear** | `artemis scan -t <objetivo> [OPCIONES]` | Ejecuta descubrimiento y análisis sobre objetivos autorizados, correlaciona con inteligencia local (`cve_cache`, KEV, EPSS, SSVC), guarda en SQLite y genera entregables. |
+| **Escanear** | `artemis scan -t <objetivo> [OPCIONES]` | Ejecuta descubrimiento y análisis sobre objetivos autorizados, correlaciona con inteligencia local (`cve_cache`, KEV, EPSS, SSVC), guarda en SQLite y genera entregables (con triaje IA opcional vía `--ai-provider`). |
+| **Triaje con IA** | `artemis ai-analyze <reporte.json> --provider <gemini\|claude\|deepseek> [OPCIONES]` | Ejecuta triaje defensivo asistido por IA sobre un reporte JSON de Artemis (redacta credenciales/metadatos antes del envío) y genera un informe Markdown con análisis de falsos positivos, priorización SSVC y pasos de verificación/remediación. |
 | **Importar** | `artemis import --from <formato> <archivo> [OPCIONES]` | Importa reportes externos (`nmap-xml`, `nuclei-jsonl`, `testssl-json`, `zap-json`, `burp-xml`, `sarif`, `greenbone`), los normaliza, opcionalmente enriquece (`--enrich`) y exporta reportes unificados. |
 | **Comparar (Diff)** | `artemis diff <base> <actual> [-f console\|html\|json\|md] [-o archivo]` | Compara dos escaneos (por `scan_id` en BD o archivo `.json`) usando `stable_hash` para listar hallazgos **Nuevos**, **Persistentes** y **Remediados**. |
 | **Listar plugins** | `artemis plugins list` | Lista todos los plugins integrados, `entry_points` y locales (`~/.config/artemis/plugins/`), mostrando categoría, seguridad y estado de binarios. |
@@ -186,9 +192,10 @@ artemis plugins validate
    .venv/bin/pip install artemis-plugin-ejemplo
    ```
 
-3. **Plantillas, reglas y perfiles (sin escribir Python):**
+3. **Plantillas, reglas, boletines y perfiles (sin escribir Python):**
    - `~/.config/artemis/rules/*.yaml` — Reglas YAML declarativas de configuración HTTP.
    - `~/.config/artemis/nuclei-templates/*.yaml` — Plantillas YAML personalizadas de Nuclei.
+   - `~/.config/artemis/advisories/*.{json,yaml}` — Catálogos locales offline de boletines de seguridad (CVE, título, URL HTTPS, remediación) usados por `advisory-correlator`.
    - `~/.config/artemis/profiles/*.yaml` — Perfiles YAML personalizados.
 
 4. **Binarios externos en Kali usados por los adaptadores (opcionales):**
@@ -216,7 +223,47 @@ artemis purge --all
 
 ---
 
-## 4. Entregables y formatos de salida
+### F. Triaje defensivo asistido por IA (`ai-analyze` y `--ai-provider`)
+
+Artemis puede enviar una versión saneada y redactada del reporte JSON (sin `operator`, sin `auth_id` y con tokens/credenciales enmascarados como `[REDACTED]`) a **Gemini**, **Claude** o **DeepSeek** usando credenciales exportadas únicamente en la sesión actual de terminal:
+
+```bash
+# 1. Analizar un reporte JSON existente con Claude, Gemini o DeepSeek
+export ANTHROPIC_API_KEY="sk-ant-..."
+artemis ai-analyze ./reports/ART-20261215-AAA111.json --provider claude
+
+export GEMINI_API_KEY="AIza..."
+artemis ai-analyze ./reports/ART-20261215-AAA111.json --provider gemini --model gemini-2.0-flash -o ./reports/triaje.md
+
+# 2. Integrar el triaje defensivo directamente al finalizar un escaneo
+export DEEPSEEK_API_KEY="sk-..."
+artemis scan -t https://lab.local -p low-rate -f html,json -o ./reports -n lab \
+  --ai-provider deepseek \
+  --ai-prompt "Identifica posibles falsos positivos por backports de Debian y prioriza remediaciones críticas"
+```
+
+---
+
+### G. Correlación pasiva de boletines e inteligencia (`advisory-correlator`)
+
+El plugin integrado `advisory-correlator` cruza en modo estrictamente de **solo lectura** (cero sondas de red y cero ejecución de exploits) los CVEs y CPEs descubiertos durante el escaneo contra:
+- Entradas activas de **CISA KEV** (`SSVC = Act`, severidad `critical`).
+- Probabilidades altas de **FIRST EPSS** (`EPSS >= 0.50`, `SSVC = Attend`).
+- Catálogos offline personalizados en `~/.config/artemis/advisories/*.json` o `*.yaml`:
+
+```yaml
+advisories:
+  - cve: CVE-2024-9999
+    title: "Boletín interno Gateway TLS"
+    advisory_url: "https://security.ejemplo.org/advisories/2024-9999"
+    remediation: "Actualizar paquete internal-gateway a la versión 2.1.4 o superior."
+```
+
+Además, cuando se habilita `--soc-annex`, añade recomendaciones de telemetría defensiva (reglas WAF/NIDS/SIEM a revisar para cada activo afectado).
+
+---
+
+## 5. Entregables y formatos de salida
 
 Indica uno o varios formatos con `-f / --format`:
 - `html` *(por defecto)*: Reporte HTML formal autocontenido (`report_formal.html.j2`, CSP estricta, `autoescape=True`, listo para imprimir a PDF).
@@ -226,12 +273,11 @@ Indica uno o varios formatos con `-f / --format`:
 - `ocsf` / `jsonl`: Eventos OCSF *Vulnerability Finding* (clase 2002) para ingesta en SIEMs.
 - `vex`: Documento OpenVEX v0.2.0.
 - `dojo`: Formato JSON *Generic Findings Import* para DefectDojo.
+- `*.ai-analysis.md`: Informe complementario de triaje defensivo generado cuando se usa `artemis ai-analyze` o `--ai-provider`.
 
 ---
 
----
-
-## 5. Integraciones con otras herramientas y sus comandos
+## 6. Integraciones con otras herramientas y sus comandos
 
 Artemis se integra directamente con las herramientas estándar de Kali Linux:
 
@@ -248,13 +294,13 @@ Artemis se integra directamente con las herramientas estándar de Kali Linux:
 
 ---
 
-## 6. Registro de operaciones local (`LocalAuditLog`)
+## 7. Registro de operaciones local (`LocalAuditLog`)
 
 `src/artemis/core/audit.py` mantiene un registro operativo estrictamente local y cifrado con Fernet (`~/.local/share/artemis/audit/artemis.audit.enc`, archivo `0600`, directorio `0700`) que solo guarda `ts`, `level`, `module`, `msg` y `dur_ms`, sin identidad del operador, IPs objetivo ni hallazgos.
 
 ---
 
-## 6. Errores comunes y cómo evitarlos
+## 8. Errores comunes y cómo evitarlos
 
 | Error común | Por qué falla | Forma correcta |
 | :--- | :--- | :--- |

@@ -39,6 +39,7 @@ tls_adapter = "artemis.plugins.tls_adapter:TlsAdapterPlugin"
 web_fp = "artemis.plugins.web_fp_adapter:WebFingerprintPlugin"
 nuclei = "artemis.plugins.nuclei_adapter:NucleiAdapterPlugin"
 auth_ssh = "artemis.plugins.auth_ssh_adapter:AuthSshPlugin"
+advisory_correlator = "artemis.plugins.exploit_adapter:AdvisoryCorrelatorPlugin"
 
 [tool.setuptools]
 package-dir = { "" = "src" }

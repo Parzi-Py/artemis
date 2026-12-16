@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
-import re
 
 from artemis.models import Asset, Finding, NotTested, SOCObservabilityEntry
 from artemis.network_gate import NetworkGate
@@ -52,6 +52,8 @@ class ScanContext:
     config_dir: Path
     excluded: list[str] = field(default_factory=list)
     allow_intrusive: bool = False
+
+    # --- Nmap / discovery options ---
     nmap_scripts: str | None = None
     ports: str | None = None
     top_ports: int = 100
@@ -62,7 +64,16 @@ class ScanContext:
     verbose: bool = False
     reason: bool = False
     auth_ssh: str | None = None
+
+    # --- Cross-plugin state ---
     discovered_assets: list[Asset] = field(default_factory=list)
+    findings: list[Finding] = field(default_factory=list)
+    db_path: Path | None = None
+
+    # --- Optional AI defensive triage (local env vars) ---
+    ai_provider: str | None = None
+    ai_model: str | None = None
+    ai_prompt: str | None = None
 
 
 @dataclass
