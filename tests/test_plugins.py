@@ -8,7 +8,13 @@ from artemis.models import Asset
 from artemis.network_gate import NetworkGate, ScopeGuard, load_profile
 from artemis.plugin_manager import PluginManager, _check_binaries
 from artemis.plugins.base import ScanContext, collect_web_urls
-from artemis.plugins.nmap_adapter import build_nmap_command, parse_nmap_xml, parse_nmap_xml_full
+from artemis.plugins.nmap_adapter import (
+    _extract_real_open_ports,
+    _safe_nse_expression,
+    build_nmap_command,
+    parse_nmap_xml,
+    parse_nmap_xml_full,
+)
 
 
 def test_builtin_plugins_discovered(tmp_path: Path) -> None:
@@ -157,3 +163,19 @@ def test_parse_nmap_xml_nse_vuln_scripts() -> None:
     assert len(findings) == 1
     assert "CVE-2016-10009" in findings[0].cve
     assert findings[0].source_plugin == "nmap-discovery"
+
+
+def test_extract_real_open_ports_skips_tcpwrapped() -> None:
+    asset = Asset(
+        id="a1",
+        name="fw.local",
+        address="10.0.0.1",
+        services=[
+            "7/tcp tcpwrapped [syn-ack]",
+            "22/tcp ssh (OpenSSH 5.4) [syn-ack]",
+            "81/tcp http (Apache httpd 2.4.58) [syn-ack]",
+            "110/tcp tcpwrapped [syn-ack]",
+        ],
+    )
+    assert _extract_real_open_ports([asset]) == ["22", "81"]
+    assert "http-slowloris*" in _safe_nse_expression("vuln")

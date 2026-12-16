@@ -1,9 +1,4 @@
-"""Safe Nmap XML (-oX) wrapper plugin for port, service, and CPE discovery.
-
-Modified to honor stealth profile parameters (timing, decoys, source port,
-randomize hosts, max rate, max retries). Protocol manipulation flags
-(-f, --mtu, --ttl, --spoof-mac, --badsum) are intentionally NOT supported.
-"""
+"""Safe two-stage Nmap XML (-oX) wrapper plugin for port, OS, service/CPE, and NSE discovery."""
 
 from __future__ import annotations
 
@@ -28,12 +23,17 @@ from artemis.plugins.base import PluginBase, PluginResult, ScanContext
 from artemis.storage.redaction import redact_text
 
 _CVE_RE = re.compile(r"\bCVE-\d{4}-\d{4,7}\b", re.IGNORECASE)
+_SVC_PORT_RE = re.compile(r"^(\d+)/(tcp|udp)\s+(\S+)")
 
 
 def _target_for_nmap(target: str) -> str:
     if "://" in target:
         return urlparse(target).hostname or target
     return target
+
+
+def _is_root() -> bool:
+    return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
 def parse_nmap_xml_full(xml_text: str) -> tuple[list[Asset], list[Finding]]:
@@ -72,7 +72,8 @@ def parse_nmap_xml_full(xml_text: str) -> tuple[list[Asset], list[Finding]]:
             version = svc.attrib.get("version", "") if svc is not None else ""
             label = f"{port_id}/{proto} {svc_name}"
             if product:
-                label += f" ({product} {version})".rstrip() + (")" if not version else "")
+                ver_part = f" {version}" if version else ""
+                label += f" ({product}{ver_part})"
             if port_reason:
                 label += f" [{port_reason}]"
             services.append(label.strip())
@@ -152,8 +153,26 @@ def parse_nmap_xml(xml_text: str) -> list[Asset]:
     return assets
 
 
-def _is_root() -> bool:
-    return hasattr(os, "geteuid") and os.geteuid() == 0
+def _extract_real_open_ports(assets: list[Asset]) -> list[str]:
+    """Return open TCP ports excluding firewall 'tcpwrapped' tarpit ports."""
+    ports: set[str] = set()
+    for asset in assets:
+        for svc in asset.services:
+            m = _SVC_PORT_RE.match(svc)
+            if not m:
+                continue
+            port_num, _, svc_name = m.groups()
+            if svc_name.lower() != "tcpwrapped":
+                ports.add(port_num)
+    return sorted(ports, key=int)
+
+
+def _safe_nse_expression(raw_scripts: str) -> str:
+    """Exclude slow DoS/brute/slowloris scripts when broad 'vuln' category is requested."""
+    cleaned = raw_scripts.strip()
+    if cleaned == "vuln":
+        return "vuln and not (dos or brute or external or http-slowloris*)"
+    return cleaned
 
 
 def build_nmap_command(
@@ -161,22 +180,19 @@ def build_nmap_command(
     targets: list[str],
     *,
     is_root: bool | None = None,
+    include_scripts: bool = True,
 ) -> list[str]:
-    """Build a safe Nmap argument list from ScanContext (no shell=True).
-
-    Automatically avoids Nmap flag combinations that require root or conflict
-    (e.g. -sT with -D) so discovery still succeeds cleanly.
-    """
+    """Build a safe Nmap argument list from ScanContext (no shell=True)."""
     privileged = _is_root() if is_root is None else is_root
     profile = ctx.gate.profile
     has_decoys = bool(getattr(profile, "nmap_decoys", None)) and privileged
 
-    if (ctx.scan_type == "syn" or has_decoys) and privileged:
+    if (ctx.scan_type == "syn" or has_decoys or ctx.os_detect) and privileged:
         scan_flag = "-sS"
     else:
         scan_flag = "-sT"
 
-    cmd = ["nmap", scan_flag, "-sV"]
+    cmd = ["nmap", scan_flag, "-sV", "--version-intensity", "5"]
     if ctx.udp and privileged:
         cmd.append("-sU")
     if ctx.os_detect and privileged:
@@ -193,7 +209,6 @@ def build_nmap_command(
         cmd.extend(["--top-ports", str(ctx.top_ports)])
     cmd.extend(["-oX", "-"])
 
-    # --- Profile timing & rate parameters ---
     if getattr(profile, "nmap_timing", None):
         cmd.append(profile.nmap_timing)
     if has_decoys:
@@ -206,10 +221,9 @@ def build_nmap_command(
         cmd.extend(["--max-rate", str(profile.nmap_max_rate)])
     if getattr(profile, "nmap_max_retries", None) is not None:
         cmd.extend(["--max-retries", str(profile.nmap_max_retries)])
-    # Explicitly NOT passed: -f, --mtu, --ttl, --spoof-mac, --badsum
 
-    if ctx.nmap_scripts:
-        cmd.extend(["--script", ctx.nmap_scripts])
+    if include_scripts and ctx.nmap_scripts:
+        cmd.extend(["--script", _safe_nse_expression(ctx.nmap_scripts), "--script-timeout", "25s"])
     if ctx.excluded:
         clean_excl = [_target_for_nmap(e) for e in ctx.excluded if e.strip()]
         if clean_excl:
@@ -220,8 +234,8 @@ def build_nmap_command(
 
 class NmapAdapterPlugin(PluginBase):
     name = "nmap-discovery"
-    version = "0.2.0"
-    description = "Service, version, and CPE discovery via Nmap (-oX) respecting cadence and port options."
+    version = "0.3.0"
+    description = "Two-stage port, OS, service/CPE, and NSE discovery via Nmap (-oX)."
     category = "discovery"
     safety = "safe"
     requires_binaries = ["nmap"]
@@ -269,44 +283,91 @@ class NmapAdapterPlugin(PluginBase):
                         reason="SYN scan (-sS) requires root; fell back to TCP connect (-sT).",
                     )
                 )
-        cmd = build_nmap_command(ctx, nmap_targets, is_root=privileged)
 
+        # Stage 1: Fast port, service version, CPE, and OS discovery (without heavy NSE scripts)
+        stage1_cmd = build_nmap_command(ctx, nmap_targets, is_root=privileged, include_scripts=False)
         try:
-            proc = await asyncio.to_thread(
+            proc1 = await asyncio.to_thread(
                 subprocess.run,
-                cmd,
+                stage1_cmd,
                 capture_output=True,
                 text=True,
                 timeout=300,
                 shell=False,
                 check=False,
             )
-            if proc.returncode != 0 or not proc.stdout.strip():
+            if proc1.returncode != 0 or not proc1.stdout.strip():
                 for t in nmap_targets:
                     result.not_tested.append(
                         NotTested(
                             check=self.name,
                             asset=t,
-                            reason=f"Nmap exited with code {proc.returncode}: {proc.stderr.strip()[:200]}",
+                            reason=f"Nmap exited with code {proc1.returncode}: {proc1.stderr.strip()[:200]}",
                         )
                     )
                 return result
 
-            parsed_assets, nse_findings = parse_nmap_xml_full(proc.stdout)
+            parsed_assets, stage1_findings = parse_nmap_xml_full(proc1.stdout)
             result.assets.extend(parsed_assets)
-            result.findings.extend(nse_findings)
-            result.soc_entries.append(
-                SOCObservabilityEntry(
-                    phase="Discovery (Active)",
-                    activity="TCP connect top-100 port & version scan (Nmap -sT -sV)",
-                    profile=ctx.gate.profile.name,
-                    expected_telemetry="Sequential TCP connect probes to top 100 ports + banner grabs",
-                    recommended_sensor="Firewall / NIDS (Suricata/Zeek conn.log)",
-                )
-            )
+            result.findings.extend(stage1_findings)
         except Exception as exc:
             for t in nmap_targets:
                 result.not_tested.append(
-                    NotTested(check=self.name, asset=t, reason=f"Nmap execution error: {exc}")
+                    NotTested(check=self.name, asset=t, reason=f"Nmap discovery error: {exc}")
                 )
+            return result
+
+        # Stage 2: Targeted NSE scripts ONLY against real (non-tcpwrapped) open ports
+        if ctx.nmap_scripts and result.assets:
+            real_ports = _extract_real_open_ports(result.assets)
+            if real_ports:
+                nse_cmd = [
+                    "nmap",
+                    "-sS" if privileged else "-sT",
+                    "-sV",
+                    "--version-intensity",
+                    "3",
+                    "-Pn",
+                    "-p",
+                    ",".join(real_ports),
+                    "--script",
+                    _safe_nse_expression(ctx.nmap_scripts),
+                    "--script-timeout",
+                    "25s",
+                    "-oX",
+                    "-",
+                    *nmap_targets,
+                ]
+                try:
+                    proc2 = await asyncio.to_thread(
+                        subprocess.run,
+                        nse_cmd,
+                        capture_output=True,
+                        text=True,
+                        timeout=240,
+                        shell=False,
+                        check=False,
+                    )
+                    if proc2.stdout and "<nmaprun" in proc2.stdout:
+                        _, nse_findings = parse_nmap_xml_full(proc2.stdout)
+                        result.findings.extend(nse_findings)
+                except Exception as exc:
+                    for t in nmap_targets:
+                        result.not_tested.append(
+                            NotTested(
+                                check="nmap-discovery:nse-scripts",
+                                asset=t,
+                                reason=f"NSE script stage timed out or failed (Stage 1 ports/OS/versions preserved): {exc}",
+                            )
+                        )
+
+        result.soc_entries.append(
+            SOCObservabilityEntry(
+                phase="Discovery (Active)",
+                activity="Two-stage port, OS & version scan + targeted NSE checks",
+                profile=ctx.gate.profile.name,
+                expected_telemetry="TCP port probes, service banner grabs, and targeted NSE checks",
+                recommended_sensor="Firewall / NIDS (Suricata/Zeek conn.log)",
+            )
+        )
         return result

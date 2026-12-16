@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 import yaml
 
 from artemis.models import (
+    Asset,
     Confidence,
     Finding,
     FindingStatus,
@@ -84,6 +85,16 @@ class HttpRulesPlugin(PluginBase):
                 continue
 
             lower_headers = {k.lower(): v for k, v in resp.headers.items()}
+            server_hdr = lower_headers.get("server", "").strip()
+            if server_hdr and re.search(r"/\d+\.\d+", server_hdr):
+                result.assets.append(
+                    Asset(
+                        id=f"asset-{asset_name}",
+                        name=asset_name,
+                        address=asset_name,
+                        technologies=[server_hdr],
+                    )
+                )
             evidence_block = f"GET {resp.url} -> HTTP {resp.status_code}\n{_redact_headers(dict(resp.headers))}"
 
             for rule in rules:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from artemis.cli import _merge_asset
 from artemis.intel.cve_sources import cpe22_to_cpe23, extract_nvd_cve_record
-from artemis.intel.matcher import correlate_asset_cpes
+from artemis.intel.matcher import correlate_asset_cpes, enrich_findings_from_db, extract_asset_software
 from artemis.models import (
     Asset,
     CVSSInfo,
@@ -153,3 +153,60 @@ def test_merge_asset_preserves_os_and_services() -> None:
     assert merged.services == ["80/tcp http"]
     assert merged.technologies == ["Apache"]
     assert merged.waf_detected == "Cloudflare"
+
+
+def test_service_version_extraction_and_cve_correlation(tmp_path: Path) -> None:
+    db = ArtemisDB(db_path=tmp_path / "artemis.db")
+    with db._connect() as conn:
+        conn.execute(
+            """
+            INSERT INTO cve_cache
+            (cve_id, cvss_version, cvss_score, cvss_vector, description, product_hint, references_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                "CVE-2016-10009",
+                "3.1",
+                7.5,
+                "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H",
+                "OpenSSH agent issue",
+                "openssh 5.4",
+                json.dumps(["https://nvd.nist.gov/vuln/detail/CVE-2016-10009"]),
+            ),
+        )
+
+    asset = Asset(
+        id="a1",
+        name="ual.local",
+        address="10.0.0.9",
+        services=["22/tcp ssh (OpenSSH 5.4) [syn-ack]", "81/tcp http (Apache httpd 2.4.58) [syn-ack]"],
+        technologies=["Microsoft-IIS/10.0"],
+    )
+    sw = extract_asset_software(asset)
+    prods = {(p.lower(), v) for _, p, v, _ in sw}
+    assert ("openssh", "5.4") in prods
+    assert ("apache", "2.4.58") in prods
+    assert ("microsoft-iis", "10.0") in prods
+
+    findings = correlate_asset_cpes(db, [asset])
+    assert len(findings) == 1
+    assert findings[0].cve == ["CVE-2016-10009"]
+    assert findings[0].cvss is not None and findings[0].cvss.score == 7.5
+
+    # Verify NSE finding without CVSS gets CVSS attached from cve_cache
+    nse_f = Finding(
+        id="NSE-001",
+        title="Nmap NSE",
+        severity=Severity.MEDIUM,
+        source_plugin="nmap-discovery",
+        evidence_type="NSE",
+        asset="ual.local",
+        location="10.0.0.9:22/tcp",
+        cve=["CVE-2016-10009"],
+        description="desc",
+        evidence="ev",
+        remediation="fix",
+    )
+    enriched = enrich_findings_from_db(db, [nse_f])
+    assert enriched[0].cvss is not None and enriched[0].cvss.score == 7.5
+    assert enriched[0].severity == Severity.HIGH

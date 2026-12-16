@@ -329,7 +329,7 @@ footer{
 <section id="assets">
   <h2>3. Evaluated Asset Inventory</h2>
   <div class="wrap"><table>
-    <thead><tr><th>Asset</th><th>Address</th><th>Operating System</th><th>Open Services</th><th>WAF / Tech</th></tr></thead>
+    <thead><tr><th>Asset</th><th>Address</th><th>Operating System</th><th>Open Services</th><th>WAF / Tech / CPEs</th></tr></thead>
     <tbody>
     {% for a in assets %}
       <tr>
@@ -337,7 +337,11 @@ footer{
         <td><code class="nowrap">{{ a.address }}</code></td>
         <td>{{ a.os }}</td>
         <td><strong>{{ a.services | length }}</strong></td>
-        <td>{{ a.waf_detected or '—' }}{% if a.technologies %} · {{ a.technologies | join(', ') }}{% endif %}</td>
+        <td>
+          {{ a.waf_detected or '—' }}
+          {% if a.technologies %} · {{ a.technologies | join(', ') }}{% endif %}
+          {% if a.cpe %}<br>{% for c in a.cpe %}<code>{{ c }}</code> {% endfor %}{% endif %}
+        </td>
       </tr>
     {% else %}
       <tr><td colspan="5">No assets recorded.</td></tr>
@@ -439,7 +443,7 @@ footer{
     <thead><tr><th>Check / Module</th><th>Asset</th><th>Reason</th></tr></thead>
     <tbody>
     {% for n in not_tested %}
-      <tr><td><code>{{ n.check }}</code></td><td>{{ n.asset }}</td><td>{{ n.reason }}</td></tr>
+      <tr><td><code class="nowrap">{{ n.check }}</code></td><td>{{ n.asset }}</td><td>{{ n.reason }}</td></tr>
     {% endfor %}
     </tbody>
   </table></div>
