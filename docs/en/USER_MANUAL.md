@@ -304,7 +304,7 @@ Artemis integrates directly with standard Kali Linux security tools:
 | External Tool | How to Run via Artemis | Notes |
 | :--- | :--- | :--- |
 | **Nmap** | `artemis scan -t 10.0.0.1 --ports 22,80,443 --nmap-scripts vuln --reason`<br>or `artemis import --from nmap-xml scan.xml` | `-sV` (service versions) is **always automatic**—do not pass `-sV` to Artemis. `--os-detect` and `--scan-type syn` require `sudo $(which artemis)`. |
-| **Nuclei** | `artemis scan -t https://app.local --plugins nuclei`<br>or `artemis import --from nuclei-jsonl out.jsonl` | Excludes `intrusive,dos,fuzz` tags unless `--allow-intrusive` is passed. |
+| **Nuclei** | `artemis scan -t https://app.local --plugins nuclei`<br>or `artemis import --from nuclei-jsonl out.jsonl` | Automatically runs Nuclei templates (`cve,misconfig,exposure,panel,default-login,tech`) plus custom templates in `~/.config/artemis/nuclei-templates/`. |
 | **testssl.sh** | `artemis scan -t https://app.local --plugins tls-adapter`<br>or `artemis import --from testssl-json tls.json` | Falls back to built-in Python `ssl` checks if `testssl.sh` is absent. |
 | **WhatWeb & wafw00f** | `artemis scan -t https://app.local --plugins web-fp` | Requires `http://` or `https://` target URLs. |
 | **OWASP ZAP** | `artemis scan -t https://app.local --proxy http://127.0.0.1:8080 -k`<br>or `artemis import --from zap-json zap.json` | Proxy routes Artemis HTTP checks through ZAP; `import` consolidates ZAP reports. |

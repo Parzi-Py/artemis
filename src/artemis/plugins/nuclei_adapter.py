@@ -78,8 +78,6 @@ class NucleiAdapterPlugin(PluginBase):
                 "-tags",
                 "cve,misconfig,exposure,panel,default-login,tech",
             ]
-            if not ctx.allow_intrusive:
-                cmd.extend(["-etags", "intrusive,dos,fuzz"])
             custom_tpl_dir = ctx.config_dir / "nuclei-templates"
             if custom_tpl_dir.is_dir():
                 cmd.extend(["-t", str(custom_tpl_dir)])
