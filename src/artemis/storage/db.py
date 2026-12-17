@@ -162,3 +162,16 @@ class ArtemisDB:
         with self._connect() as conn:
             rows = conn.execute("SELECT source, dataset_version FROM intel_provenance").fetchall()
         return {r["source"]: r["dataset_version"] for r in rows}
+
+    def needs_daily_sync(self, max_age_hours: int = 24) -> bool:
+        """Return True if the intelligence DB has never been synced or is older than max_age_hours."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT MAX(fetched_utc) AS last_fetch FROM intel_provenance").fetchone()
+        last_fetch = row["last_fetch"] if row else None
+        if not last_fetch:
+            return True
+        try:
+            last_dt = datetime.strptime(str(last_fetch), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except ValueError:
+            return True
+        return (datetime.now(timezone.utc) - last_dt).total_seconds() >= max_age_hours * 3600

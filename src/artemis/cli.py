@@ -232,6 +232,8 @@ def main(
     quiet_stdout = "--json-stdout" in sys.argv
     try:
         db = ArtemisDB()
+        if not db.needs_daily_sync():
+            return
         if not quiet_stdout:
             console.print("[dim]Syncing intelligence DB (KEV/EPSS/Debian)...[/dim]")
         asyncio.run(update_intelligence_db(db))

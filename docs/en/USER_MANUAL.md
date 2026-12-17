@@ -228,7 +228,7 @@ artemis plugins validate
 ### E. Intelligence DB & Maintenance (`update-db`, `export-db`, `import-db`, `purge`)
 
 ```bash
-# Automatic sync runs by default before commands; pass --no-update-db to skip (e.g. offline):
+# Automatic sync runs at most once every 24 hours by default; pass --no-update-db to skip:
 artemis --no-update-db scan -t http://127.0.0.1:3000 -o ./reports
 
 # Manual sync of CISA KEV, FIRST EPSS, and Debian Security Tracker

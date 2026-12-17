@@ -167,16 +167,25 @@ def test_cli_auto_updates_db_by_default_and_respects_opt_out(monkeypatch, tmp_pa
 
     async def fake_update(db, **kwargs):
         calls.append("called")
+        db.record_provenance(source="CISA-KEV", dataset_version="2026-12-17", record_count=1, sha256="test")
         return {"kev": 1}
 
     monkeypatch.setattr(cli_mod, "update_intelligence_db", fake_update)
     monkeypatch.setattr(cli_mod, "ArtemisDB", lambda: ArtemisDB(db_path=tmp_path / "cli.db"))
 
     runner = CliRunner()
+    # First run today syncs automatically
     res1 = runner.invoke(cli_mod.app, ["plugins", "list"])
     assert res1.exit_code == 0
     assert len(calls) == 1
 
+    # Second run within 24h skips automatic sync
+    res_same_day = runner.invoke(cli_mod.app, ["plugins", "list"])
+    assert res_same_day.exit_code == 0
+    assert len(calls) == 1
+
+    # Fresh DB with --no-update-db skips sync
+    monkeypatch.setattr(cli_mod, "ArtemisDB", lambda: ArtemisDB(db_path=tmp_path / "cli2.db"))
     res2 = runner.invoke(cli_mod.app, ["--no-update-db", "plugins", "list"])
     assert res2.exit_code == 0
     assert len(calls) == 1
