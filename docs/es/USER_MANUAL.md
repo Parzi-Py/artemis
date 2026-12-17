@@ -228,7 +228,10 @@ artemis plugins validate
 ### E. Base de inteligencia y mantenimiento (`update-db`, `export-db`, `import-db`, `purge`)
 
 ```bash
-# Sincronizar CISA KEV, FIRST EPSS y Debian Security Tracker
+# La sincronización se ejecuta automáticamente por defecto antes de cada comando; usa --no-update-db para omitirla (ej. offline):
+artemis --no-update-db scan -t http://127.0.0.1:3000 -o ./reports
+
+# Sincronización manual de CISA KEV, FIRST EPSS y Debian Security Tracker
 artemis update-db
 artemis update-db --sources kev,epss
 

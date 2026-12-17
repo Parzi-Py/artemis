@@ -157,3 +157,34 @@ def test_osv_cve_org_and_ghsa_normalizers() -> None:
     assert ghsa_rec is not None
     assert ghsa_rec["cve_id"] == "CVE-2024-9012"
     assert ghsa_rec["cvss_score"] == pytest.approx(7.5)
+
+
+def test_cli_auto_updates_db_by_default_and_respects_opt_out(monkeypatch, tmp_path: Path) -> None:
+    from typer.testing import CliRunner
+    import artemis.cli as cli_mod
+
+    calls: list[str] = []
+
+    async def fake_update(db, **kwargs):
+        calls.append("called")
+        return {"kev": 1}
+
+    monkeypatch.setattr(cli_mod, "update_intelligence_db", fake_update)
+    monkeypatch.setattr(cli_mod, "ArtemisDB", lambda: ArtemisDB(db_path=tmp_path / "cli.db"))
+
+    runner = CliRunner()
+    res1 = runner.invoke(cli_mod.app, ["plugins", "list"])
+    assert res1.exit_code == 0
+    assert len(calls) == 1
+
+    res2 = runner.invoke(cli_mod.app, ["--no-update-db", "plugins", "list"])
+    assert res2.exit_code == 0
+    assert len(calls) == 1
+
+    # Offline / network failure must not crash the command
+    async def failing_update(db, **kwargs):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(cli_mod, "update_intelligence_db", failing_update)
+    res3 = runner.invoke(cli_mod.app, ["plugins", "list"])
+    assert res3.exit_code == 0

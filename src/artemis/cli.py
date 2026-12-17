@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -214,12 +215,29 @@ def _run_ai_analysis(
 
 @app.callback()
 def main(
+    ctx: typer.Context,
     version: bool = typer.Option(
         False, "-v", "--version", callback=_version_callback, is_eager=True,
         help="Show Artemis version and schema version, then exit.",
     ),
+    no_update_db: bool = typer.Option(
+        False, "--no-update-db",
+        help="Skip automatic intelligence DB synchronization before running the command.",
+    ),
 ) -> None:
     """Artemis root CLI callback."""
+    subcmd = ctx.invoked_subcommand
+    if no_update_db or subcmd in {None, "update-db", "import-db", "export-db", "purge"}:
+        return
+    quiet_stdout = "--json-stdout" in sys.argv
+    try:
+        db = ArtemisDB()
+        if not quiet_stdout:
+            console.print("[dim]Syncing intelligence DB (KEV/EPSS/Debian)...[/dim]")
+        asyncio.run(update_intelligence_db(db))
+    except Exception as exc:
+        if not quiet_stdout:
+            console.print(f"[yellow]Warning: automatic DB sync skipped ({exc}). Using local cache.[/yellow]")
 
 
 @app.command(
