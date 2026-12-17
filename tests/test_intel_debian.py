@@ -7,6 +7,11 @@ from pathlib import Path
 import pytest
 
 from artemis.decision.ssvc import compute_ssvc_action
+from artemis.intel.cve_sources import (
+    extract_cve_org_record,
+    extract_ghsa_record,
+    extract_osv_record,
+)
 from artemis.intel.distro_tracker import (
     check_package_backport_status,
     compare_debian_versions,
@@ -106,3 +111,49 @@ def test_export_and_import_db_sha256_verification(tmp_path: Path) -> None:
     manifest.write_text("0" * 64 + "  bundle.tar.gz\n", encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         import_db_bundle(bundle, tmp_path / "tampered.db")
+
+
+def test_osv_cve_org_and_ghsa_normalizers() -> None:
+    osv_rec = extract_osv_record(
+        {
+            "id": "GHSA-xxxx-yyyy-zzzz",
+            "aliases": ["CVE-2024-1234"],
+            "summary": "Sample OSV vulnerability",
+            "references": [{"url": "https://osv.dev/vulnerability/GHSA-xxxx-yyyy-zzzz"}],
+        },
+        "openssl 3.0.11",
+    )
+    assert osv_rec is not None
+    assert osv_rec["cve_id"] == "CVE-2024-1234"
+    assert osv_rec["references"] == ["https://osv.dev/vulnerability/GHSA-xxxx-yyyy-zzzz"]
+
+    org_rec = extract_cve_org_record(
+        {
+            "cveMetadata": {"cveId": "CVE-2024-5678"},
+            "containers": {
+                "cna": {
+                    "descriptions": [{"lang": "en", "value": "Canonical CVE.org description"}],
+                    "metrics": [{"cvssV3_1": {"baseScore": 8.8, "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"}}],
+                    "references": [{"url": "https://cve.org/CVERecord?id=CVE-2024-5678"}],
+                }
+            },
+        },
+        "apache 2.4.58",
+    )
+    assert org_rec is not None
+    assert org_rec["cve_id"] == "CVE-2024-5678"
+    assert org_rec["cvss_score"] == pytest.approx(8.8)
+
+    ghsa_rec = extract_ghsa_record(
+        {
+            "ghsa_id": "GHSA-1111-2222-3333",
+            "cve_id": "CVE-2024-9012",
+            "summary": "GitHub Advisory test",
+            "html_url": "https://github.com/advisories/GHSA-1111-2222-3333",
+            "cvss": {"score": 7.5, "vector_string": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"},
+        },
+        "nginx 1.24.0",
+    )
+    assert ghsa_rec is not None
+    assert ghsa_rec["cve_id"] == "CVE-2024-9012"
+    assert ghsa_rec["cvss_score"] == pytest.approx(7.5)

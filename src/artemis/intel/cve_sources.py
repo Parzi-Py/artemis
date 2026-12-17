@@ -1,4 +1,4 @@
-"""External vulnerability intelligence source clients (CISA KEV, EPSS, NVD 2.0, OSV.dev)."""
+"""External vulnerability intelligence source clients (CISA KEV, EPSS, NVD 2.0, OSV.dev, CVE List V5, GHSA, Debian)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,10 @@ CISA_KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_v
 FIRST_EPSS_URL = "https://api.first.org/data/v1/epss"
 NVD_API_URL = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+OSV_VULN_URL = "https://api.osv.dev/v1/vulns"
 DEBIAN_TRACKER_URL = "https://security-tracker.debian.org/tracker/data/json"
+CVE_ORG_URL = "https://cveawg.mitre.org/api/cve"
+GHSA_API_URL = "https://api.github.com/advisories"
 
 
 async def fetch_with_backoff(
@@ -148,3 +151,121 @@ async def fetch_osv_batch(
         return []
     resp = await fetch_with_backoff(client, OSV_BATCH_URL, method="POST", json_body={"queries": queries})
     return resp.json().get("results", [])
+
+
+async def fetch_osv_vuln(client: httpx.AsyncClient, vuln_id: str) -> dict[str, Any]:
+    """Fetch full OSV.dev advisory details by OSV/GHSA/CVE ID."""
+    resp = await fetch_with_backoff(client, f"{OSV_VULN_URL}/{vuln_id}")
+    return resp.json()
+
+
+def extract_osv_record(vuln: dict[str, Any], product_hint: str) -> dict[str, Any] | None:
+    """Normalize an OSV.dev vulnerability object for cve_cache storage."""
+    aliases = [a for a in vuln.get("aliases", []) if str(a).startswith("CVE-")]
+    raw_id = str(vuln.get("id", ""))
+    cve_id = aliases[0] if aliases else raw_id
+    if not cve_id:
+        return None
+    desc = str(vuln.get("summary") or vuln.get("details") or "").strip()[:1000]
+    refs = [
+        r["url"]
+        for r in vuln.get("references", [])
+        if str(r.get("url", "")).startswith("https://")
+    ][:5]
+    return {
+        "cve_id": cve_id,
+        "cvss_version": "3.1",
+        "cvss_score": None,
+        "cvss_vector": "",
+        "description": desc,
+        "product_hint": product_hint,
+        "references": refs,
+    }
+
+
+async def fetch_cve_org(client: httpx.AsyncClient, cve_id: str) -> dict[str, Any] | None:
+    """Fetch canonical CVE List V5 record from CVE.org / MITRE."""
+    resp = await fetch_with_backoff(client, f"{CVE_ORG_URL}/{cve_id.upper()}")
+    return resp.json()
+
+
+def extract_cve_org_record(item: dict[str, Any], product_hint: str) -> dict[str, Any] | None:
+    """Normalize a CVE List V5 JSON record for cve_cache storage."""
+    meta = item.get("cveMetadata", {})
+    cve_id = meta.get("cveId")
+    if not cve_id:
+        return None
+    cna = item.get("containers", {}).get("cna", {})
+    descs = cna.get("descriptions", [])
+    desc = next((d.get("value", "") for d in descs if str(d.get("lang", "")).startswith("en")), "") or (
+        descs[0].get("value", "") if descs else ""
+    )
+    cvss_ver = "3.1"
+    cvss_score: float | None = None
+    cvss_vec = ""
+    for m in cna.get("metrics", []):
+        for key, ver_label in (("cvssV4_0", "4.0"), ("cvssV3_1", "3.1"), ("cvssV3_0", "3.0")):
+            if key in m and isinstance(m[key], dict):
+                cvss_ver = ver_label
+                cvss_score = m[key].get("baseScore")
+                cvss_vec = m[key].get("vectorString", "")
+                break
+        if cvss_score is not None:
+            break
+    refs = [
+        r["url"]
+        for r in cna.get("references", [])
+        if str(r.get("url", "")).startswith("https://")
+    ][:5]
+    return {
+        "cve_id": cve_id,
+        "cvss_version": cvss_ver,
+        "cvss_score": cvss_score,
+        "cvss_vector": cvss_vec,
+        "description": desc,
+        "product_hint": product_hint,
+        "references": refs,
+    }
+
+
+async def fetch_ghsa_advisories(
+    client: httpx.AsyncClient,
+    *,
+    cve_id: str | None = None,
+    affects: str | None = None,
+) -> list[dict[str, Any]]:
+    """Query the public GitHub Advisory Database (GHSA) REST API."""
+    params: dict[str, Any] = {"per_page": 10}
+    if cve_id:
+        params["cve_id"] = cve_id.upper()
+    if affects:
+        params["affects"] = affects
+    headers = {"Accept": "application/vnd.github+json"}
+    gh_token = os.environ.get("GITHUB_TOKEN") or os.environ.get("ARTEMIS_GITHUB_TOKEN")
+    if gh_token:
+        headers["Authorization"] = f"Bearer {gh_token}"
+    resp = await fetch_with_backoff(client, GHSA_API_URL, headers=headers, params=params)
+    data = resp.json()
+    return data if isinstance(data, list) else []
+
+
+def extract_ghsa_record(item: dict[str, Any], product_hint: str) -> dict[str, Any] | None:
+    """Normalize a GitHub Advisory Database (GHSA) entry for cve_cache storage."""
+    cve_id = item.get("cve_id") or item.get("ghsa_id")
+    if not cve_id:
+        return None
+    cvss = item.get("cvss") or {}
+    refs = [
+        r
+        for r in [item.get("html_url"), *(item.get("references") or [])]
+        if isinstance(r, str) and r.startswith("https://")
+    ][:5]
+    return {
+        "cve_id": cve_id,
+        "cvss_version": "3.1",
+        "cvss_score": cvss.get("score"),
+        "cvss_vector": cvss.get("vector_string", "") or "",
+        "description": str(item.get("summary") or item.get("description") or "").strip()[:1000],
+        "product_hint": product_hint,
+        "references": refs,
+    }

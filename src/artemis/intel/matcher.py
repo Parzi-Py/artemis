@@ -10,10 +10,17 @@ import httpx
 
 from artemis.decision.ssvc import enrich_findings_with_ssvc
 from artemis.intel.cve_sources import (
+    extract_cve_org_record,
+    extract_ghsa_record,
     extract_nvd_cve_record,
+    extract_osv_record,
+    fetch_cve_org,
     fetch_epss_for_cves,
+    fetch_ghsa_advisories,
     fetch_nvd_by_cpe,
     fetch_nvd_by_keyword,
+    fetch_osv_batch,
+    fetch_osv_vuln,
 )
 from artemis.models import (
     Asset,
@@ -133,13 +140,55 @@ async def lookup_cpes_in_nvd(db: ArtemisDB, assets: list[Asset]) -> int:
                 if not vulns:
                     vulns = await fetch_nvd_by_keyword(client, f"{prod} {ver}")
             except Exception:
-                continue
+                vulns = []
 
-            rows: list[tuple[str, str, float | None, str, str, str, str]] = []
+            records: list[dict] = []
             for item in vulns:
                 rec = extract_nvd_cve_record(item, hint)
-                if rec is None:
-                    continue
+                if rec is not None:
+                    records.append(rec)
+
+            # Fallback/complement with OSV.dev & GHSA when NVD has no matches
+            if not records:
+                pkg_name = prod.strip().lower().replace(" ", "-")
+                try:
+                    osv_res = await fetch_osv_batch(
+                        client, [{"package": {"name": pkg_name}, "version": ver}]
+                    )
+                    for bucket in osv_res:
+                        for v_stub in bucket.get("vulns", [])[:5]:
+                            vid = v_stub.get("id")
+                            if not vid:
+                                continue
+                            full_v = await fetch_osv_vuln(client, vid)
+                            rec = extract_osv_record(full_v, hint)
+                            if rec is not None:
+                                if rec["cvss_score"] is None and str(rec["cve_id"]).startswith("CVE-"):
+                                    try:
+                                        org_raw = await fetch_cve_org(client, rec["cve_id"])
+                                        org_rec = extract_cve_org_record(org_raw or {}, hint)
+                                        if org_rec and org_rec["cvss_score"] is not None:
+                                            rec["cvss_score"] = org_rec["cvss_score"]
+                                            rec["cvss_version"] = org_rec["cvss_version"]
+                                            rec["cvss_vector"] = org_rec["cvss_vector"]
+                                    except Exception:
+                                        pass
+                                records.append(rec)
+                except Exception:
+                    pass
+
+                if not records:
+                    try:
+                        ghsa_items = await fetch_ghsa_advisories(client, affects=pkg_name)
+                        for g_item in ghsa_items[:5]:
+                            rec = extract_ghsa_record(g_item, hint)
+                            if rec is not None:
+                                records.append(rec)
+                    except Exception:
+                        pass
+
+            rows: list[tuple[str, str, float | None, str, str, str, str]] = []
+            for rec in records:
                 new_cves.append(rec["cve_id"])
                 rows.append(
                     (
